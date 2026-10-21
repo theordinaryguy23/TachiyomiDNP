@@ -585,15 +585,20 @@ class PagerPageHolder(
     private suspend fun setBG(bytesArray: ByteArray): Drawable =
         withContext(Default) {
             val preferences by injectLazy<PreferencesHelper>()
-            ImageUtil.autoSetBackground(
-                BitmapFactory.decodeByteArray(
-                    bytesArray,
-                    0,
-                    bytesArray.size,
-                ),
-                preferences.readerTheme().get() == 2,
-                context,
+            val bitmap = BitmapFactory.decodeByteArray(
+                bytesArray,
+                0,
+                bytesArray.size,
             )
+            try {
+                ImageUtil.autoSetBackground(
+                    bitmap,
+                    preferences.readerTheme().get() == 2,
+                    context,
+                )
+            } finally {
+                bitmap?.recycle()
+            }
         }
 
     /**
@@ -680,6 +685,7 @@ class PagerPageHolder(
             val imageBitmap =
                 try {
                     BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+                        ?: throw IllegalStateException("Failed to decode bitmap")
                 } catch (e: Exception) {
                     closeStreams(imageStream)
                     Timber.e("Cannot split page ${e.message}")
@@ -702,6 +708,7 @@ class PagerPageHolder(
                 val imageBitmap =
                     try {
                         BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+                            ?: throw IllegalStateException("Failed to decode bitmap")
                     } catch (e: Exception) {
                         closeStreams(imageStream)
                         page.longPage = true
@@ -737,6 +744,7 @@ class PagerPageHolder(
         val imageBitmap =
             try {
                 BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+                    ?: throw IllegalStateException("Failed to decode bitmap")
             } catch (e: Exception) {
                 closeStreams(imageStream, imageStream2)
                 page.fullPage = true
@@ -827,6 +835,7 @@ class PagerPageHolder(
         val imageBitmap2 =
             earlyImageBitmap2 ?: try {
                 BitmapFactory.decodeByteArray(imageBytes2, 0, imageBytes2.size)
+                    ?: throw IllegalStateException("Failed to decode bitmap")
             } catch (e: Exception) {
                 closeStreams(imageStream, imageStream2)
                 extraPage?.fullPage = true
@@ -902,7 +911,7 @@ class PagerPageHolder(
     ): Bitmap? {
         val earlyImageBitmap2 =
             try {
-                BitmapFactory.decodeByteArray(imageBytes2, 0, imageBytes2.size)
+                BitmapFactory.decodeByteArray(imageBytes2, 0, imageBytes2.size) ?: return null
             } catch (_: Exception) {
                 return null
             }
@@ -919,6 +928,7 @@ class PagerPageHolder(
             val imageBitmap =
                 try {
                     BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+                        ?: throw IllegalStateException("Failed to decode bitmap")
                 } catch (e: Exception) {
                     closeStreams(imageStream)
                     val wasNotFullPage = page.fullPage != true

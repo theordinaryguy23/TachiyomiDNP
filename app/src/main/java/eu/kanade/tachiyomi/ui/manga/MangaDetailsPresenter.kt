@@ -475,6 +475,7 @@ class MangaDetailsPresenter(
                 try {
                     source.awaitChapterList(manga)
                 } catch (e: Throwable) {
+                    isLoading = false
                     if (e is kotlinx.coroutines.CancellationException) throw e
                     val ex = e as? Exception ?: Exception(e.message ?: e.toString(), e)
                     withContext(Dispatchers.Main) { view?.showError(trimException(ex)) }

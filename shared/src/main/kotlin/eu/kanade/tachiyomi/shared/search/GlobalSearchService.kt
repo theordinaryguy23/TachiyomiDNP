@@ -6,6 +6,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
@@ -21,23 +24,42 @@ class GlobalSearchService(
         sources().map { source ->
             async {
                 semaphore.withPermit {
-                    try {
-                        SearchResult(
-                            manga = source.search(normalized),
-                            sourceId = source.id,
-                            sourceName = source.name,
-                        )
-                    } catch (error: Throwable) {
-                        if (error is CancellationException) throw error
-                        SearchResult(
-                            manga = emptyList(),
-                            sourceId = source.id,
-                            sourceName = source.name,
-                            error = error.message ?: error::class.simpleName,
-                        )
-                    }
+                    searchSingleSource(source, normalized)
                 }
             }
         }.awaitAll()
+    }
+
+    fun searchFlow(query: String): Flow<SearchResult> = channelFlow {
+        val normalized = query.trim()
+        if (normalized.isEmpty()) return@channelFlow
+
+        val semaphore = Semaphore(maxConcurrentSources.coerceAtLeast(1))
+        sources().forEach { source ->
+            launch {
+                val result = semaphore.withPermit {
+                    searchSingleSource(source, normalized)
+                }
+                send(result)
+            }
+        }
+    }
+
+    private suspend fun searchSingleSource(source: MangaSource, normalized: String): SearchResult {
+        return try {
+            SearchResult(
+                manga = source.search(normalized),
+                sourceId = source.id,
+                sourceName = source.name,
+            )
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            SearchResult(
+                manga = emptyList(),
+                sourceId = source.id,
+                sourceName = source.name,
+                error = error.message ?: error::class.simpleName,
+            )
+        }
     }
 }

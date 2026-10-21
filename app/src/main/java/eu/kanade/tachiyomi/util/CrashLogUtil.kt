@@ -28,11 +28,14 @@ class CrashLogUtil(
     fun dumpLogs() {
         try {
             val file = context.createFileInCacheDir("tachiyomi_crash_logs.txt")
-            file.appendText(getDebugInfo() + "\n\n")
+            file.writeText(getDebugInfo() + "\n\n")
             file.appendText(getExtensionsInfo() + "\n\n")
-            Runtime.getRuntime().exec("logcat *:E -d -f ${file.absolutePath}")
+            val process = Runtime.getRuntime().exec(arrayOf("logcat", "*:E", "-d"))
+            val logOutput = process.inputStream.bufferedReader().use { it.readText() }
+            process.waitFor()
+            file.appendText(logOutput)
             showNotification(file.getUriCompat(context))
-        } catch (e: IOException) {
+        } catch (e: Exception) {
             context.toast("Failed to get logs")
         }
     }

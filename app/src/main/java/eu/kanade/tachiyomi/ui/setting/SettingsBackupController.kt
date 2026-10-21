@@ -234,6 +234,9 @@ class SettingsBackupController : SettingsController() {
                             try {
                                 val tempFile = File(context.cacheDir, "google_sync_temp.tachibk")
                                 try {
+                                    if (!tempFile.exists()) {
+                                        tempFile.createNewFile()
+                                    }
                                     val uniFile = UniFile.fromFile(tempFile)
                                         ?: throw Exception("Could not create temp file")
                                     val location = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -325,6 +328,7 @@ class SettingsBackupController : SettingsController() {
             val activity = activity ?: return
 
             if (requestCode == CODE_GOOGLE_SIGN_IN) {
+                pendingSignInHandler = null
                 val email = GoogleDriveSyncHelper.handleSignInResult(activity, data)
                 if (email != null) {
                     activity.toast(activity.getString(R.string.google_drive_signed_in_as, email))
@@ -366,19 +370,6 @@ class SettingsBackupController : SettingsController() {
                 CODE_BACKUP_RESTORE -> {
                     (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
                     showBackupRestoreDialog(uri)
-                }
-
-                CODE_GOOGLE_SIGN_IN -> {
-                    val task = GoogleSignIn.getSignedInAccountFromIntent(data)
-                    try {
-                        val account = task.getResult(ApiException::class.java)
-                        preferences.googleDriveBackupAccount().set(account?.email ?: "")
-                        activity?.toast(activity?.getString(R.string.google_drive_sign_in_success, account?.email) ?: "")
-                        refreshPreferenceScreen()
-                    } catch (e: ApiException) {
-                        Timber.e(e)
-                        activity?.toast(R.string.google_drive_sign_in_error)
-                    }
                 }
             }
         }
@@ -504,6 +495,5 @@ class SettingsBackupController : SettingsController() {
 private const val CODE_BACKUP_DIR = 503
 private const val CODE_BACKUP_CREATE = 504
 private const val CODE_BACKUP_RESTORE = 505
-private const val CODE_GOOGLE_SIGN_IN = 506
 
 private const val HELP_URL = "https://tachiyomi.org/docs/guides/backups"

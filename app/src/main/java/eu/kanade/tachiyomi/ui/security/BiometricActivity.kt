@@ -3,15 +3,13 @@ package eu.kanade.tachiyomi.ui.security
 import android.os.Bundle
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.base.activity.BaseThemedActivity
 import eu.kanade.tachiyomi.util.system.AuthenticatorUtil
 import java.util.Date
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 
 class BiometricActivity : BaseThemedActivity() {
-    private val executor: ExecutorService = Executors.newSingleThreadExecutor()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -20,9 +18,8 @@ class BiometricActivity : BaseThemedActivity() {
         val biometricPrompt =
             BiometricPrompt(
                 this,
-                executor,
-                object : BiometricPrompt
-                    .AuthenticationCallback() {
+                ContextCompat.getMainExecutor(this),
+                object : BiometricPrompt.AuthenticationCallback() {
                     override fun onAuthenticationError(
                         errorCode: Int,
                         errString: CharSequence,
@@ -55,5 +52,12 @@ class BiometricActivity : BaseThemedActivity() {
                 ).build()
 
         biometricPrompt.authenticate(promptInfo)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isFinishing) {
+            AuthenticatorUtil.isAuthenticating = false
+        }
     }
 }

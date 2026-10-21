@@ -381,6 +381,7 @@ object ImageUtil {
         progressCallback?.invoke(99)
         val output = ByteArrayOutputStream()
         result.compress(Bitmap.CompressFormat.JPEG, 100, output)
+        result.recycle()
         progressCallback?.invoke(100)
         return ByteArrayInputStream(output.toByteArray())
     }
@@ -404,6 +405,7 @@ object ImageUtil {
     ): ByteArrayInputStream {
         val imageBytes = imageStream.readBytes()
         val imageBitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+            ?: return ByteArrayInputStream(imageBytes)
 
         val height = imageBitmap.height
         val width = imageBitmap.width
@@ -451,6 +453,8 @@ object ImageUtil {
         progressCallback?.invoke(99)
         val output = ByteArrayOutputStream()
         result.compress(Bitmap.CompressFormat.JPEG, 100, output)
+        result.recycle()
+        imageBitmap.recycle()
         progressCallback?.invoke(100)
         return ByteArrayInputStream(output.toByteArray())
     }
@@ -517,6 +521,7 @@ object ImageUtil {
 
         val output = ByteArrayOutputStream()
         result.compress(Bitmap.CompressFormat.JPEG, 100, output)
+        result.recycle()
         progressCallback?.invoke(100)
         return ByteArrayInputStream(output.toByteArray())
     }
@@ -571,6 +576,7 @@ object ImageUtil {
         progressCallback?.invoke(99)
         val output = ByteArrayOutputStream()
         result.compress(Bitmap.CompressFormat.JPEG, 100, output)
+        result.recycle()
         progressCallback?.invoke(100)
         return ByteArrayInputStream(output.toByteArray())
     }
@@ -582,6 +588,7 @@ object ImageUtil {
      */
     private fun isTallImage(imageStream: InputStream): Boolean {
         val options = extractImageOptions(imageStream, false)
+        if (options.outWidth <= 0 || options.outHeight <= 0) return false
         return (options.outHeight / options.outWidth) > 3
     }
 
@@ -592,27 +599,34 @@ object ImageUtil {
         imageFile: UniFile,
         imageFilePath: String,
     ): Boolean {
-        if (isAnimatedAndSupported(imageFile.openInputStream()) || !isTallImage(imageFile.openInputStream())) {
+        val isAnimOrNotTall = imageFile.openInputStream()?.use { isAnimatedAndSupported(it) } == true ||
+            imageFile.openInputStream()?.use { !isTallImage(it) } != false
+        if (isAnimOrNotTall) {
             return true
         }
 
-        val bitmapRegionDecoder =
+        val bitmapRegionDecoder = imageFile.openInputStream()?.use { stream ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                BitmapRegionDecoder.newInstance(imageFile.openInputStream())
+                BitmapRegionDecoder.newInstance(stream)
             } else {
                 @Suppress("DEPRECATION")
-                BitmapRegionDecoder.newInstance(imageFile.openInputStream(), false)
+                BitmapRegionDecoder.newInstance(stream, false)
             }
+        }
 
         if (bitmapRegionDecoder == null) {
             Timber.d("Failed to create new instance of BitmapRegionDecoder")
             return false
         }
 
-        val options =
-            extractImageOptions(imageFile.openInputStream(), resetAfterExtraction = false).apply {
+        val options = imageFile.openInputStream()?.use { stream ->
+            extractImageOptions(stream, resetAfterExtraction = false).apply {
                 inJustDecodeBounds = false
             }
+        } ?: run {
+            bitmapRegionDecoder.recycle()
+            return false
+        }
         val splitDataList = options.splitData
 
         return try {

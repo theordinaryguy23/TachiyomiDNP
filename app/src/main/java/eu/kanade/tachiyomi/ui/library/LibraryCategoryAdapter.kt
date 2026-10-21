@@ -165,7 +165,9 @@ class LibraryCategoryAdapter(
             } else {
                 updateDataSet(filteredManga)
             }
-            setFilter(s)
+            if (getFilter(String::class.java) == null) {
+                setFilter(s)
+            }
         }
         isLongPressDragEnabled = libraryListener?.canDrag() == true && s.isNullOrBlank()
         setItemsPerCategoryMap()

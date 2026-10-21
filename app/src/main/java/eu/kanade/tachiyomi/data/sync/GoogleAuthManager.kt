@@ -19,12 +19,19 @@ class GoogleAuthManager(private val context: Context) {
         private const val RC_SIGN_IN = 9001
     }
 
-    private val firebaseAuth: FirebaseAuth = FirebaseAuth.getInstance()
+    private val firebaseAuth: FirebaseAuth? by lazy {
+        try {
+            FirebaseAuth.getInstance()
+        } catch (e: Exception) {
+            Timber.w(e, "FirebaseAuth is unavailable")
+            null
+        }
+    }
 
     private val googleSignInClient: GoogleSignInClient by lazy {
         val gsoBuilder = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
             .requestEmail()
-        
+
         val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
         if (resId != 0) {
             val webClientId = context.getString(resId)
@@ -33,20 +40,29 @@ class GoogleAuthManager(private val context: Context) {
             Timber.w("default_web_client_id resource not found. Using fallback ID.")
             gsoBuilder.requestIdToken("602437167181-31854fe5851f25a88a5404.apps.googleusercontent.com")
         }
-        
+
         GoogleSignIn.getClient(context, gsoBuilder.build())
     }
 
     /**
      * Returns the current Firebase user, or null if not signed in.
      */
-    fun getCurrentUser(): FirebaseUser? = firebaseAuth.currentUser
+    fun getCurrentUser(): FirebaseUser? = try {
+        firebaseAuth?.currentUser
+    } catch (e: Exception) {
+        Timber.w(e, "Failed to get current FirebaseUser")
+        null
+    }
 
     /**
      * Returns the Google Sign-In account, or null if not signed in.
      */
     fun getGoogleAccount(): GoogleSignInAccount? =
-        GoogleSignIn.getLastSignedInAccount(context)
+        try {
+            GoogleSignIn.getLastSignedInAccount(context)
+        } catch (e: Exception) {
+            null
+        }
 
     /**
      * Checks if the user is signed in via Google.
@@ -64,8 +80,9 @@ class GoogleAuthManager(private val context: Context) {
      */
     suspend fun signInWithGoogle(account: GoogleSignInAccount): Result<FirebaseUser> {
         return try {
+            val auth = firebaseAuth ?: return Result.failure(IllegalStateException("FirebaseAuth is unavailable"))
             val credential = GoogleAuthProvider.getCredential(account.idToken, null)
-            val authResult = firebaseAuth.signInWithCredential(credential).await()
+            val authResult = auth.signInWithCredential(credential).await()
             val user = authResult.user
             if (user != null) {
                 Timber.d("Google sign-in successful: ${user.uid}")
@@ -86,7 +103,7 @@ class GoogleAuthManager(private val context: Context) {
     suspend fun signOut() {
         try {
             googleSignInClient.signOut().await()
-            firebaseAuth.signOut()
+            firebaseAuth?.signOut()
             Timber.d("Sign-out successful")
         } catch (e: Exception) {
             Timber.e(e, "Sign-out failed")

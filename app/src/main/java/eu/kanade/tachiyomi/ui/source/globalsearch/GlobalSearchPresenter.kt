@@ -173,10 +173,9 @@ open class GlobalSearchPresenter(
 
         fetchSourcesJob?.cancel()
         fetchSourcesJob =
-            presenterScope.launch {
-                val results = sharedSearchService.search(query)
-                results.forEach { searchResult ->
-                    val source = sources.find { it.id == searchResult.sourceId } ?: return@forEach
+            presenterScope.launchIO {
+                sharedSearchService.searchFlow(query).collect { searchResult ->
+                    val source = sources.find { it.id == searchResult.sourceId } ?: return@collect
                     val mangas =
                         searchResult.manga.map { sharedManga ->
                             val localManga = Manga.create(sharedManga.url, sharedManga.title, source.id).apply {

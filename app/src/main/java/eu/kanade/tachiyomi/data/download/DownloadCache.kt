@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.onEach
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -48,7 +49,7 @@ class DownloadCache(
      */
     private var lastRenew = 0L
 
-    private var mangaFiles: MutableMap<Long, MutableSet<String>> = mutableMapOf()
+    private var mangaFiles: ConcurrentHashMap<Long, MutableSet<String>> = ConcurrentHashMap()
 
     val scope = CoroutineScope(Job() + Dispatchers.IO)
 
@@ -64,7 +65,7 @@ class DownloadCache(
     /**
      * Returns the downloads directory from the user's preferences.
      */
-    private fun getDirectoryFromPreference(): UniFile {
+    private fun getDirectoryFromPreference(): UniFile? {
         val dir = preferences.downloadsDirectory().get()
         return UniFile.fromUri(context, dir.toUri())
     }
@@ -147,7 +148,7 @@ class DownloadCache(
 
         val sourceDirs =
             getDirectoryFromPreference()
-                .listFiles()
+                ?.listFiles()
                 .orEmpty()
                 .associate { it.name to SourceDirectory(it) }
                 .mapNotNullKeys { entry ->

@@ -53,6 +53,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.async
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -138,7 +139,7 @@ class MigrationListController(
 
         val sources =
             preferences.migrationSources().get().split("/").mapNotNull {
-                val value = it.toLongOrNull() ?: return
+                val value = it.toLongOrNull() ?: return@mapNotNull null
                 sourceManager.get(value) as? CatalogueSource
             }
         if (config == null) return
@@ -312,7 +313,8 @@ class MigrationListController(
 
     override fun onDestroy() {
         super.onDestroy()
-
+        migrationsJob?.cancel()
+        coroutineContext.cancel()
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     }
 
@@ -414,7 +416,7 @@ class MigrationListController(
                         sourceManager.getOrStub(result.source).awaitMangaDetails(result)
                     result.copyFrom(newManga)
 
-                    db.insertManga(result).executeAsBlocking()
+                    db.insertManga(result).executeOnIO()
                 } catch (e: CancellationException) {
                     // Ignore cancellations
                     throw e
@@ -592,6 +594,7 @@ class MigrationListController(
                     block()
                     migrationsJob?.cancel()
                 }?.setNegativeButton(android.R.string.cancel, null)
+                ?.show()
             return false
         }
         return true

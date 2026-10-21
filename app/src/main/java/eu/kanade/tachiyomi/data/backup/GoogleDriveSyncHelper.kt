@@ -191,6 +191,9 @@ object GoogleDriveSyncHelper {
             .build()
 
         client.newCall(metadataRequest).execute().use { response ->
+            if (response.code == 401) {
+                throw TokenExpiredException()
+            }
             if (!response.isSuccessful) {
                 throw IOException("Metadata creation failed: ${response.code} ${response.message}")
             }
@@ -212,6 +215,9 @@ object GoogleDriveSyncHelper {
             .build()
 
         client.newCall(uploadRequest).execute().use { response ->
+            if (response.code == 401) {
+                throw TokenExpiredException()
+            }
             if (!response.isSuccessful) {
                 throw IOException("Content upload failed: ${response.code} ${response.message}")
             }
@@ -248,7 +254,12 @@ object GoogleDriveSyncHelper {
                     }
 
                 onProgress("Uploading data to cloud...")
-                uploadFileContent(client, tokenHolder.token, fileId, fileBytes)
+                try {
+                    uploadFileContent(client, tokenHolder.token, fileId, fileBytes)
+                } catch (e: TokenExpiredException) {
+                    tokenHolder.token = getAccessTokenSync(context, forceRefresh = true)
+                    uploadFileContent(client, tokenHolder.token, fileId, fileBytes)
+                }
 
                 // Update sync metadata
                 val preferences = Injekt.get<PreferencesHelper>()

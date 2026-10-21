@@ -37,7 +37,7 @@ class CloudflareInterceptor(
         // infinite-loop where the WebView keeps retrying forever.
         return try {
             val document = org.jsoup.Jsoup.parse(
-                response.peekBody(Long.MAX_VALUE).string(),
+                response.peekBody(1024 * 1024L).string(),
                 response.request.url.toString(),
             )
             document.getElementById("challenge-error-title") != null ||
@@ -106,6 +106,7 @@ class CloudflareInterceptor(
                 throw IOException(e)
             }
         }
+        currentResponse.close()
         launchUI {
             context.toast(R.string.failed_to_bypass_cloudflare, Toast.LENGTH_LONG)
         }
@@ -192,6 +193,9 @@ class CloudflareInterceptor(
         executor.execute {
             if (!cloudflareBypassed) {
                 isWebViewOutdated = webView?.isOutdated() == true
+                if (isWebViewOutdated) {
+                    context.toast(R.string.please_update_webview, Toast.LENGTH_LONG)
+                }
             }
 
             webView?.run {
@@ -202,11 +206,6 @@ class CloudflareInterceptor(
 
         // Throw exception if we failed to bypass Cloudflare
         if (!cloudflareBypassed) {
-            // Prompt user to update WebView if it seems too outdated
-            if (isWebViewOutdated) {
-                context.toast(R.string.please_update_webview, Toast.LENGTH_LONG)
-            }
-
             throw CloudflareBypassException()
         }
     }

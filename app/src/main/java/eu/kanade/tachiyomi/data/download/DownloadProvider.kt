@@ -153,8 +153,8 @@ class DownloadProvider(
             val source = sourceManager.get(sourceId) ?: return@sfor
             val mangaDir = findMangaDir(manga, source) ?: return@sfor
             mangaDir.listFiles()?.forEach {
-                val nameSplit = it.name?.split("_")?.toMutableList() ?: return@sfor
-                if (nameSplit.size > 2 && nameSplit.first().first().isDigit()) {
+                val nameSplit = it.name?.split("_")?.toMutableList() ?: return@forEach
+                if (nameSplit.size > 2 && nameSplit.first().firstOrNull()?.isDigit() == true) {
                     nameSplit.removeAt(0)
                     val newName = nameSplit.joinToString("_").removePrefix("null_")
                     it.renameTo(newName)
@@ -192,7 +192,7 @@ class DownloadProvider(
         val scanalatorNameHashSet = chapters.map { getChapterDirName(it) }.toHashSet()
         val scanalatorCbzNameHashSet = chapters.map { "${getChapterDirName(it)}.cbz" }.toHashSet()
 
-        return mangaDir.listFiles()!!.asList().filter { file ->
+        return mangaDir.listFiles().orEmpty().asList().filter { file ->
             file.name?.let { fileName ->
                 if (fileName.endsWith(Downloader.TMP_DIR_SUFFIX)) {
                     return@filter true

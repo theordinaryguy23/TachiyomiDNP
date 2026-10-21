@@ -134,19 +134,26 @@ class RepoPresenter(
         const val CREATE_REPO_ITEM = "create_repo"
 
         fun normalizeRepoUrl(url: String): String {
-            var trimmed = url.trim().trimEnd('/')
+            val trimmed = url.trim().trimEnd('/')
             if (trimmed.contains("github.com/keiyoushi/extensions-source") ||
                 trimmed.contains("github.com/keiyoushi/extensions") ||
                 trimmed.contains("raw.githubusercontent.com/keiyoushi/extensions") ||
                 trimmed.contains("keiyoushi.github.io/extensions")
             ) {
-                return "https://raw.githubusercontent.com/keiyoushi/extensions/repo"
+                return "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb"
             }
-            val ghMatch = "^https://github\\.com/([^/]+)/([^/]+)/?".toRegex().find(trimmed)
+            val ghMatch = "^https://github\\.com/([^/]+)/([^/]+)/?$".toRegex().find(trimmed)
             if (ghMatch != null) {
                 val (user, repo) = ghMatch.destructured
                 val cleanRepo = repo.removeSuffix(".git")
-                return "https://raw.githubusercontent.com/$user/$cleanRepo/repo"
+                return "https://raw.githubusercontent.com/$user/$cleanRepo/repo/index.pb"
+            }
+            if (trimmed.startsWith("https://") &&
+                !trimmed.endsWith("/repo.json") &&
+                !trimmed.endsWith("/index.min.json") &&
+                !trimmed.endsWith("/index.pb")
+            ) {
+                return "$trimmed/index.pb"
             }
             return trimmed
         }

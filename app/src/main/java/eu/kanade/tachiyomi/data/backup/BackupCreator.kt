@@ -119,6 +119,15 @@ class BackupCreator(
                     // Create new file to place backup
                     dir.createFile(Backup.getBackupFilename())
                 } else {
+                    if (uri.scheme == "file") {
+                        uri.path?.let { path ->
+                            val rawFile = java.io.File(path)
+                            rawFile.parentFile?.mkdirs()
+                            if (!rawFile.exists()) {
+                                rawFile.createNewFile()
+                            }
+                        }
+                    }
                     UniFile.fromUri(context, uri)
                 }
             )

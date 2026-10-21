@@ -35,24 +35,26 @@ data class GithubRelease(
                     else -> ""
                 }
 
-            // Try exact ABI match first (case-insensitive)
-            val abiMatch = assets.find {
-                it.downloadLink.lowercase().contains("tachiyomidnp") &&
-                    it.downloadLink.lowercase().contains(apkVariant)
+            // Try exact ABI match first (case-insensitive, matching -<abi>.apk to prevent x86 matching x86_64)
+            if (apkVariant.isNotEmpty()) {
+                val abiMatch = assets.find {
+                    val lower = it.downloadLink.lowercase()
+                    lower.contains("tachiyomidnp") && lower.endsWith("-$apkVariant.apk")
+                }
+                if (abiMatch != null) return abiMatch.downloadLink
             }
-            if (abiMatch != null) return abiMatch.downloadLink
 
             // Fallback: universal APK
             val universalMatch = assets.find {
-                it.downloadLink.lowercase().contains("tachiyomidnp") &&
-                    it.downloadLink.lowercase().contains("universal")
+                val lower = it.downloadLink.lowercase()
+                lower.contains("tachiyomidnp") && lower.contains("universal") && lower.endsWith(".apk")
             }
             if (universalMatch != null) return universalMatch.downloadLink
 
             // Last fallback: first APK asset
             return assets.firstOrNull {
-                it.downloadLink.lowercase().contains(".apk")
-            }?.downloadLink ?: assets.first().downloadLink
+                it.downloadLink.lowercase().endsWith(".apk")
+            }?.downloadLink ?: assets.firstOrNull()?.downloadLink.orEmpty()
         }
 
     /**

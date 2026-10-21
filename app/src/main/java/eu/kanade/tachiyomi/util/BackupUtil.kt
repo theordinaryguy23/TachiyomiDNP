@@ -20,9 +20,10 @@ object BackupUtil {
     ): Backup {
         val backupCreator = BackupCreator(context)
 
+        val inputStream = context.contentResolver.openInputStream(uri)
+            ?: throw java.io.IOException("Could not open backup input stream for $uri")
         val backupStringSource =
-            context.contentResolver
-                .openInputStream(uri)!!
+            inputStream
                 .source()
                 .buffer()
 

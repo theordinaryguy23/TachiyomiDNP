@@ -1,28 +1,22 @@
 package eu.kanade.tachiyomi.data.sync
 
-import android.content.Context
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.SetOptions
 import eu.kanade.tachiyomi.data.database.DatabaseHelper
-import eu.kanade.tachiyomi.data.database.models.Category
 import eu.kanade.tachiyomi.data.database.models.CategoryImpl
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.database.models.MangaCategory
-
-import eu.kanade.tachiyomi.data.database.tables.CategoryTable
-import eu.kanade.tachiyomi.data.database.tables.MangaCategoryTable
-import eu.kanade.tachiyomi.data.database.tables.MangaTable
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import timber.log.Timber
 
 /**
  * Manages syncing library state (manga, categories, favorites) between devices via Firestore.
  *
- * Firestore structure:
- *   users/{userId}/library/mangas/{mangaId} -> { source, url, title, favorite, dateAdded, lastUpdate, viewerFlags, chapterFlags }
- *   users/{userId}/library/categories/{categoryId} -> { name, order }
- *   users/{userId}/library/mangaCategories/{mangaId} -> { categoryIds: [...] }
+ * Firestore structure (odd segments for collections, even segments for documents):
+ *   users/{userId}/library_mangas/m_{mangaId} -> { mangaId, source, url, title, favorite, dateAdded, lastUpdate, viewerFlags, chapterFlags, updatedAt }
+ *   users/{userId}/library_categories/c_{categoryId} -> { categoryId, name, order, updatedAt }
+ *   users/{userId}/library_manga_categories/mc_{mangaId}_{categoryId} -> { mangaId, categoryId, updatedAt }
  */
 class LibrarySyncManager(
     private val db: DatabaseHelper,
@@ -30,20 +24,21 @@ class LibrarySyncManager(
 ) {
     companion object {
         private const val COLLECTION_USERS = "users"
-        private const val COLLECTION_LIBRARY = "library"
-        private const val COLLECTION_MANGAS = "mangas"
-        private const val COLLECTION_CATEGORIES = "categories"
-        private const val COLLECTION_MANGA_CATEGORIES = "mangaCategories"
+        private const val COLLECTION_MANGAS = "library_mangas"
+        private const val COLLECTION_CATEGORIES = "library_categories"
+        private const val COLLECTION_MANGA_CATEGORIES = "library_manga_categories"
     }
 
-    private val firestore = FirebaseFirestore.getInstance()
+    private val firestore by lazy { FirebaseFirestore.getInstance() }
 
     /**
      * Uploads a single manga's library entry to Firestore.
      */
     suspend fun uploadManga(userId: String, manga: Manga) {
+        val mangaId = manga.id ?: return
         try {
             val data = hashMapOf(
+                "mangaId" to mangaId,
                 "source" to manga.source,
                 "url" to manga.url,
                 "title" to manga.title,
@@ -54,7 +49,7 @@ class LibrarySyncManager(
                 "chapterFlags" to manga.chapter_flags,
                 "updatedAt" to Timestamp.now(),
             )
-            firestore.document("$COLLECTION_USERS/$userId/$COLLECTION_LIBRARY/$COLLECTION_MANGAS/m_${manga.id!!}")
+            getMangaDoc(userId, mangaId)
                 .set(data, SetOptions.merge())
                 .await()
             Timber.d("Uploaded manga: ${manga.title}")
@@ -65,18 +60,20 @@ class LibrarySyncManager(
 
     /**
      * Downloads all library manga from Firestore for a user.
-     * Returns list of LibrarySyncData for merging.
+     * Returns list of LibraryMangaSyncData for merging.
      */
     suspend fun downloadMangas(userId: String): List<LibraryMangaSyncData> {
         return try {
-            val collectionPath = "$COLLECTION_USERS/$userId/$COLLECTION_LIBRARY/$COLLECTION_MANGAS"
+            val collectionPath = "$COLLECTION_USERS/$userId/$COLLECTION_MANGAS"
             val snapshot = firestore.collection(collectionPath)
                 .get()
                 .await()
-            snapshot.getDocuments().mapNotNull { doc ->
-                doc.toObject(LibraryMangaSyncData::class.java)?.copy(
-                    mangaId = doc.id.toLongOrNull() ?: return@mapNotNull null
-                )
+            snapshot.documents.mapNotNull { doc ->
+                val parsed = doc.toObject(LibraryMangaSyncData::class.java) ?: return@mapNotNull null
+                val resolvedId = parsed.mangaId.takeIf { it != 0L }
+                    ?: doc.id.removePrefix("m_").toLongOrNull()
+                    ?: return@mapNotNull null
+                parsed.copy(mangaId = resolvedId)
             }
         } catch (e: Exception) {
             Timber.e(e, "Failed to download mangas")
@@ -95,7 +92,9 @@ class LibrarySyncManager(
             for (batch in batches) {
                 val writeBatch = firestore.batch()
                 batch.forEach { manga ->
+                    val mangaId = manga.id ?: return@forEach
                     val data = hashMapOf(
+                        "mangaId" to mangaId,
                         "source" to manga.source,
                         "url" to manga.url,
                         "title" to manga.title,
@@ -106,7 +105,7 @@ class LibrarySyncManager(
                         "chapterFlags" to manga.chapter_flags,
                         "updatedAt" to Timestamp.now(),
                     )
-                    writeBatch.set(getMangaDoc(userId, manga.id!!), data, SetOptions.merge())
+                    writeBatch.set(getMangaDoc(userId, mangaId), data, SetOptions.merge())
                 }
                 writeBatch.commit().await()
                 count += batch.size
@@ -131,13 +130,14 @@ class LibrarySyncManager(
         var mergedCount = 0
         for (remote in remoteMangas) {
             try {
-                val localManga = remote.mangaId.let { db.getMangaById(it).executeAsBlocking() }
+                val localManga = db.getManga(remote.url, remote.source).executeAsBlocking()
+                    ?: db.getMangaById(remote.mangaId).executeAsBlocking()
 
                 if (localManga == null) {
                     // Manga not in local library — add it (unfavorited, preserve source/url)
                     val newManga = Manga.create(remote.url, remote.title, remote.source).apply {
                         id = remote.mangaId
-                        favorite = false  // Don't auto-favorite synced manga
+                        favorite = false // Don't auto-favorite synced manga
                         date_added = remote.dateAdded
                         last_update = remote.lastUpdate
                         viewer_flags = remote.viewerFlags
@@ -146,11 +146,11 @@ class LibrarySyncManager(
                     db.insertManga(newManga).executeAsBlocking()
                     mergedCount++
                 } else {
-                    // Manga exists — merge: keep most recent update, sync favorite
-                    val updated = remote.updatedAt?.seconds ?: 0
-                    val localUpdated = localManga.last_update
+                    // Manga exists — merge: keep most recent update in milliseconds, sync favorite
+                    val updatedMillis = remote.updatedAt?.toDate()?.time ?: remote.lastUpdate
+                    val localUpdatedMillis = localManga.last_update
 
-                    if (updated > localUpdated) {
+                    if (updatedMillis > localUpdatedMillis) {
                         localManga.favorite = remote.favorite
                         localManga.date_added = remote.dateAdded
                         localManga.viewer_flags = remote.viewerFlags
@@ -177,12 +177,14 @@ class LibrarySyncManager(
             for (batch in batches) {
                 val writeBatch = firestore.batch()
                 batch.forEach { category ->
+                    val categoryId = category.id?.toLong() ?: return@forEach
                     val data = hashMapOf(
+                        "categoryId" to categoryId,
                         "name" to category.name,
                         "order" to category.order,
                         "updatedAt" to Timestamp.now(),
                     )
-                    writeBatch.set(getCategoryDoc(userId, category.id!!.toLong()), data, SetOptions.merge())
+                    writeBatch.set(getCategoryDoc(userId, categoryId), data, SetOptions.merge())
                 }
                 writeBatch.commit().await()
             }
@@ -197,13 +199,15 @@ class LibrarySyncManager(
      */
     suspend fun downloadCategories(userId: String): List<CategorySyncData> {
         return try {
-            val snapshot = firestore.collection("$COLLECTION_USERS/$userId/$COLLECTION_LIBRARY/$COLLECTION_CATEGORIES")
+            val snapshot = firestore.collection("$COLLECTION_USERS/$userId/$COLLECTION_CATEGORIES")
                 .get()
                 .await()
-            snapshot.getDocuments().mapNotNull { doc ->
-                doc.toObject(CategorySyncData::class.java)?.copy(
-                    categoryId = doc.id.toLongOrNull() ?: return@mapNotNull null
-                )
+            snapshot.documents.mapNotNull { doc ->
+                val parsed = doc.toObject(CategorySyncData::class.java) ?: return@mapNotNull null
+                val resolvedId = parsed.categoryId.takeIf { it != 0L }
+                    ?: doc.id.removePrefix("c_").toLongOrNull()
+                    ?: return@mapNotNull null
+                parsed.copy(categoryId = resolvedId)
             }
         } catch (e: Exception) {
             Timber.e(e, "Failed to download categories")
@@ -222,7 +226,7 @@ class LibrarySyncManager(
         var mergedCount = 0
         for (remote in remoteCategories) {
             try {
-                val localCategory = remote.categoryId.let { db.getCategoryById(it).executeAsBlocking() }
+                val localCategory = db.getCategoryById(remote.categoryId).executeAsBlocking()
 
                 if (localCategory == null) {
                     // Category doesn't exist locally — create it
@@ -277,10 +281,10 @@ class LibrarySyncManager(
      */
     suspend fun downloadMangaCategories(userId: String): List<MangaCategorySyncData> {
         return try {
-            val snapshot = firestore.collection("$COLLECTION_USERS/$userId/$COLLECTION_LIBRARY/$COLLECTION_MANGA_CATEGORIES")
+            val snapshot = firestore.collection("$COLLECTION_USERS/$userId/$COLLECTION_MANGA_CATEGORIES")
                 .get()
                 .await()
-            snapshot.getDocuments().mapNotNull { doc ->
+            snapshot.documents.mapNotNull { doc ->
                 doc.toObject(MangaCategorySyncData::class.java)
             }
         } catch (e: Exception) {
@@ -321,12 +325,14 @@ class LibrarySyncManager(
         try {
             val collections = listOf(COLLECTION_MANGAS, COLLECTION_CATEGORIES, COLLECTION_MANGA_CATEGORIES)
             for (collection in collections) {
-                val docs = firestore.collection("$COLLECTION_USERS/$userId/$COLLECTION_LIBRARY/$collection")
+                val docs = firestore.collection("$COLLECTION_USERS/$userId/$collection")
                     .get()
                     .await()
-                val batch = firestore.batch()
-                docs.getDocuments().forEach { batch.delete(it.reference) }
-                batch.commit().await()
+                docs.documents.chunked(500).forEach { chunk ->
+                    val batch = firestore.batch()
+                    chunk.forEach { batch.delete(it.reference) }
+                    batch.commit().await()
+                }
             }
             Timber.d("Cleared all cloud library for user: $userId")
         } catch (e: Exception) {
@@ -335,13 +341,13 @@ class LibrarySyncManager(
     }
 
     private fun getMangaDoc(userId: String, mangaId: Long) =
-        firestore.document("$COLLECTION_USERS/$userId/$COLLECTION_LIBRARY/$COLLECTION_MANGAS/m_$mangaId")
+        firestore.document("$COLLECTION_USERS/$userId/$COLLECTION_MANGAS/m_$mangaId")
 
     private fun getCategoryDoc(userId: String, categoryId: Long) =
-        firestore.document("$COLLECTION_USERS/$userId/$COLLECTION_LIBRARY/$COLLECTION_CATEGORIES/c_$categoryId")
+        firestore.document("$COLLECTION_USERS/$userId/$COLLECTION_CATEGORIES/c_$categoryId")
 
     private fun getMangaCategoryDoc(userId: String, mangaId: Long, categoryId: Long) =
-        firestore.document("$COLLECTION_USERS/$userId/$COLLECTION_LIBRARY/$COLLECTION_MANGA_CATEGORIES/mc_${mangaId}_$categoryId")
+        firestore.document("$COLLECTION_USERS/$userId/$COLLECTION_MANGA_CATEGORIES/mc_${mangaId}_$categoryId")
 }
 
 /**

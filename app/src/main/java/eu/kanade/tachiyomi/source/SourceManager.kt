@@ -91,7 +91,7 @@ class SourceManager(
 
     fun getOrStub(sourceKey: Long): Source =
         sourcesMapFlow.value[sourceKey] ?: stubSourcesMap.getOrPut(sourceKey) {
-            runBlocking { StubSource(sourceKey) }
+            StubSource(sourceKey)
         }
 
     fun isDelegatedSource(source: Source): Boolean = delegatedSources.values.count { it.sourceId == source.id } > 0

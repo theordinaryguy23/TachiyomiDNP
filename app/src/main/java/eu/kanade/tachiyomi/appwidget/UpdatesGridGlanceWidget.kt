@@ -47,7 +47,7 @@ class UpdatesGridGlanceWidget : GlanceAppWidget() {
 
     private val coroutineScope = MainScope()
 
-    private var data: List<Pair<Long, Bitmap?>>? = null
+
 
     override val sizeMode = SizeMode.Exact
 
@@ -80,8 +80,8 @@ class UpdatesGridGlanceWidget : GlanceAppWidget() {
             val (rowCount, columnCount) =
                 ids
                     .flatMap { manager.getAppWidgetSizes(it) }
-                    .maxBy { it.height.value * it.width.value }
-                    .calculateRowAndColumnCount()
+                    .maxByOrNull { it.height.value * it.width.value }
+                    ?.calculateRowAndColumnCount() ?: (2 to 4)
             val processList = list ?: RecentsPresenter.getRecentManga(customAmount = min(50, rowCount * columnCount))
 
             data = prepareList(processList, rowCount * columnCount)
@@ -129,6 +129,9 @@ class UpdatesGridGlanceWidget : GlanceAppWidget() {
     }
 
     companion object {
+        @Volatile
+        private var data: List<Pair<Long, Bitmap?>>? = null
+
         val DateLimit: Calendar
             get() =
                 Calendar.getInstance().apply {

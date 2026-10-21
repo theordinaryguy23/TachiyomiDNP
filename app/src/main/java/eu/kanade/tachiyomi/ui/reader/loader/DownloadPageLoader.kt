@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import uy.kohesive.injekt.injectLazy
 import java.io.File
+import java.io.IOException
 
 /**
  * Loader used to load a chapter from the downloaded chapters.
@@ -27,10 +28,13 @@ class DownloadPageLoader(
     private val context: Application by injectLazy()
 
     private var zipPageLoader: ZipPageLoader? = null
+    private var tempArchiveFile: File? = null
 
     override fun recycle() {
         super.recycle()
         zipPageLoader?.recycle()
+        tempArchiveFile?.delete()
+        tempArchiveFile = null
     }
 
     /**
@@ -47,7 +51,18 @@ class DownloadPageLoader(
     }
 
     private suspend fun getPagesFromArchive(chapterPath: UniFile): List<ReaderPage> {
-        val loader = ZipPageLoader(File(chapterPath.filePath!!)).also { zipPageLoader = it }
+        val archiveFile = chapterPath.filePath?.let { File(it) }?.takeIf { it.canRead() }
+            ?: run {
+                val temp = File.createTempFile("cbz_${chapter.chapter.id ?: 0}_", ".cbz", context.cacheDir)
+                chapterPath.openInputStream()?.use { input ->
+                    temp.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                } ?: throw IOException("Could not open archive stream for ${chapterPath.uri}")
+                tempArchiveFile = temp
+                temp
+            }
+        val loader = ZipPageLoader(archiveFile).also { zipPageLoader = it }
         return loader.getPages()
     }
 
@@ -55,7 +70,8 @@ class DownloadPageLoader(
         val pages = downloadManager.buildPageList(source, manga, chapter.chapter)
         return pages.map { page ->
             ReaderPage(page.index, page.url, page.imageUrl, stream = {
-                context.contentResolver.openInputStream(page.uri ?: Uri.EMPTY)!!
+                context.contentResolver.openInputStream(page.uri ?: Uri.EMPTY)
+                    ?: throw IOException("Could not open downloaded page stream for ${page.uri}")
             }).apply {
                 status = Page.State.READY
             }

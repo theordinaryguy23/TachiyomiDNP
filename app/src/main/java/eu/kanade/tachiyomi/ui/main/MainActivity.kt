@@ -999,11 +999,15 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         super.onActivityResult(requestCode, resultCode, data)
         // ponytail: forward sign-in result to SyncSettingsController
         if (requestCode == SyncSettingsController.RC_SIGN_IN) {
-            SyncSettingsController.pendingSignInHandler?.invoke(data)
+            if (resultCode == RESULT_OK) {
+                SyncSettingsController.pendingSignInHandler?.invoke(data)
+            }
             SyncSettingsController.pendingSignInHandler = null
         }
         if (requestCode == SettingsBackupController.CODE_GOOGLE_SIGN_IN) {
-            SettingsBackupController.pendingSignInHandler?.invoke(data)
+            if (resultCode == RESULT_OK) {
+                SettingsBackupController.pendingSignInHandler?.invoke(data)
+            }
             SettingsBackupController.pendingSignInHandler = null
         }
     }
@@ -1014,7 +1018,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         materialAlertDialog()
             .setMessage(R.string.pref_sync_onboarding_message)
             .setPositiveButton(R.string.pref_sync_onboarding_enable) { _, _ ->
-                router.pushController(SettingsMainController().withFadeTransaction())
+                router.pushController(SettingsBackupController().withFadeTransaction())
             }
             .setNegativeButton(R.string.pref_sync_onboarding_skip, null)
             .show()
@@ -1200,7 +1204,9 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             }
             Intent.ACTION_VIEW -> {
                 // Deep link to add extension repo
-                if (intent.scheme == "tachiyomi" && intent.data?.host == "add-repo") {
+                if ((intent.scheme == "tachiyomi" || intent.scheme == "tachiyomidnp") &&
+                    intent.data?.host == "add-repo"
+                ) {
                     intent.data?.getQueryParameter("url")?.let { repoUrl ->
                         router.popToRoot()
                         router.pushController(RepoController(repoUrl).withFadeTransaction())

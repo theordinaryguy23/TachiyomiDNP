@@ -44,12 +44,30 @@ internal class ExtensionApi {
         }
     }
 
+    internal fun resolveRepoUrl(baseUrl: String, target: String): String {
+        val trimmed = baseUrl.trim().trimEnd('/')
+        val known = listOf("/repo.json", "/index.pb", "/index.min.json")
+        val direct = known.any { trimmed.endsWith(it) }
+        val baseDir = if (direct) trimmed.substringBeforeLast("/") else trimmed
+        return if (target.isEmpty()) baseDir else if (trimmed.endsWith(target)) trimmed else "$baseDir$target"
+    }
+
+    private fun resolveRelativeOrAbsoluteUrl(baseDir: String, urlOrPath: String): String {
+        return if (urlOrPath.startsWith("http://") || urlOrPath.startsWith("https://")) {
+            urlOrPath
+        } else {
+            "${baseDir.trimEnd('/')}/${urlOrPath.trimStart('/')}"
+        }
+    }
+
     private suspend fun getExtensions(repoBaseUrl: String): List<Extension.Available> {
+        val baseDir = resolveRepoUrl(repoBaseUrl, "")
+
         // 1. Try repo.json -> check index_v2 -> fetch protobuf
         try {
             val response =
                 networkService.client
-                    .newCall(GET("$repoBaseUrl/repo.json"))
+                    .newCall(GET(resolveRepoUrl(repoBaseUrl, "/repo.json")))
                     .awaitSuccess()
 
             val bodyBytes = response.body?.bytes() ?: return emptyList()
@@ -60,7 +78,7 @@ internal class ExtensionApi {
                 val repoInfo = json.decodeFromString<RepoInfo>(text)
                 val indexV2 = repoInfo.indexV2
                 if (indexV2 != null) {
-                    return fetchIndex(indexV2)
+                    return fetchIndex(resolveRelativeOrAbsoluteUrl(baseDir, indexV2))
                 }
             }
         } catch (e: Exception) {
@@ -69,7 +87,7 @@ internal class ExtensionApi {
 
         // 2. Try index.pb directly
         try {
-            val extensions = fetchIndex("$repoBaseUrl/index.pb")
+            val extensions = fetchIndex(resolveRepoUrl(repoBaseUrl, "/index.pb"))
             if (extensions.isNotEmpty()) return extensions
         } catch (e: Exception) {
             Timber.w(e, "Failed to fetch index.pb from $repoBaseUrl")
@@ -79,7 +97,7 @@ internal class ExtensionApi {
         try {
             val response =
                 networkService.client
-                    .newCall(GET("$repoBaseUrl/index.min.json"))
+                    .newCall(GET(resolveRepoUrl(repoBaseUrl, "/index.min.json")))
                     .awaitSuccess()
 
             val bodyBytes = response.body?.bytes() ?: return emptyList()
@@ -87,7 +105,7 @@ internal class ExtensionApi {
 
             if (data.isJson()) {
                 val text = data.toString(Charsets.UTF_8)
-                val extensions = json.decodeFromString<List<ExtensionJsonObject>>(text).toExtensions(repoBaseUrl)
+                val extensions = json.decodeFromString<List<ExtensionJsonObject>>(text).toExtensions(baseDir)
                 if (extensions.isNotEmpty()) return extensions
             }
         } catch (e: Exception) {
@@ -116,7 +134,7 @@ internal class ExtensionApi {
                     val repoInfo = json.decodeFromString<RepoInfo>(text)
                     val indexV2 = repoInfo.indexV2
                     if (indexV2 != null) {
-                        fetchIndex(indexV2)
+                        fetchIndex(resolveRelativeOrAbsoluteUrl(repoUrl, indexV2))
                     } else {
                         emptyList()
                     }
@@ -163,12 +181,16 @@ internal class ExtensionApi {
     private fun NetworkExtensionStore.toExtensions(repoUrl: String): List<Extension.Available> {
         return extensionList?.extensions?.mapNotNull { ext ->
             try {
+                val libVersion = ext.extensionLib.toDoubleOrNull() ?: ext.versionName.extractLibVersion()
+                if (libVersion < ExtensionLoader.LIB_VERSION_MIN || libVersion > ExtensionLoader.LIB_VERSION_MAX) {
+                    return@mapNotNull null
+                }
                 Extension.Available(
-                    name = ext.name,
+                    name = ext.name.substringAfter("Tachiyomi: "),
                     pkgName = ext.packageName,
                     versionName = ext.versionName,
                     versionCode = ext.versionCode,
-                    libVersion = ext.versionName.extractLibVersion(),
+                    libVersion = libVersion,
                     lang = ext.sources.firstOrNull()?.language ?: "",
                     isNsfw = ext.contentWarning == ContentWarning.NSFW,
                     sources = ext.sources.map { source ->
@@ -179,9 +201,9 @@ internal class ExtensionApi {
                             baseUrl = source.homeUrl ?: "",
                         )
                     },
-                    apkName = "",
-                    apkUrl = ext.resources.apkUrl,
-                    iconUrl = ext.resources.iconUrl,
+                    apkName = ext.resources.apkUrl.substringAfterLast('/'),
+                    apkUrl = resolveRelativeOrAbsoluteUrl(repoUrl, ext.resources.apkUrl),
+                    iconUrl = resolveRelativeOrAbsoluteUrl(repoUrl, ext.resources.iconUrl),
                     repoUrl = repoUrl,
                 )
             } catch (e: Throwable) {

@@ -236,4 +236,12 @@ open class BaseWebViewActivity : BaseActivity<WebviewActivityBinding>() {
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
     }
+
+    override fun onDestroy() {
+        if (isBindingInitialized) {
+            binding.webview.stopLoading()
+            binding.webview.destroy()
+        }
+        super.onDestroy()
+    }
 }

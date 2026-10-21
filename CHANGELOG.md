@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.9.4
+
+### Bug Fixes & Stability Improvements
+- **Cloud Sync (Firestore)**: Fixed invalid collection/document path segment parity in `LibrarySyncManager`, fixed `"m_"`/`"c_"` document ID prefix parsing so synced library entries and categories are no longer dropped, fixed seconds-vs-milliseconds timestamp comparison during library merge, and chunked cloud deletions into 500-document batches.
+- **Google Drive Backup**: Fixed manual "Sync Now" failing with `IllegalStateException("Failed to get handle on file")`, added automatic OAuth token refresh retry on HTTP `401` during upload, and removed duplicate sign-in result handlers.
+- **Networking & Cloudflare Bypass**: Fixed `AndroidCookieJar.remove()` whitespace trimming so `cf_clearance` cookies are properly cleared on retry, removed duplicate `CloudflareInterceptor` registration, moved WebView outdated toast to the UI thread, capped `peekBody` to 1 MiB, and closed leaked responses on retry exhaustion.
+- **Extension Repositories & Updater**: Fixed `RepoPresenter.normalizeRepoUrl()` compatibility with `repoRegex`, improved `ExtensionApi` URL resolution and `libVersion` filtering on protobuf indexes, added support for both `tachiyomidnp://` and `tachiyomi://` `add-repo` deep links, and fixed `x86` vs `x86_64` ABI matching in `GithubRelease`.
+- **Reader, Global Search & Memory**: Added streaming `searchFlow` in `GlobalSearchService` with background IO persistence, fixed `MigrationListController` early return and lifecycle leaks, guarded `BitmapFactory.decodeByteArray` against `null` returns, recycled temporary bitmaps, and added SAF `.cbz` archive fallback in `DownloadPageLoader`.
+
 ## v1.9.2
 
 ### Network & Rate Limiting Fixes

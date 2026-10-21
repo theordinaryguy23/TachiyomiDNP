@@ -34,25 +34,6 @@ if (!googleServicesFile.exists() && googleServicesDummy.exists()) {
     googleServicesDummy.copyTo(googleServicesFile, overwrite = false)
 }
 
-fun runCommand(command: String): String {
-    return try {
-        val byteOut = ByteArrayOutputStream()
-        val execOperations = project.serviceOf<ExecOperations>()
-        val result = execOperations.exec {
-            commandLine = command.split(" ")
-            standardOutput = byteOut
-            isIgnoreExitValue = true
-        }
-        if (result.exitValue == 0) {
-            String(byteOut.toByteArray()).trim().ifEmpty { "0" }
-        } else {
-            "0"
-        }
-    } catch (e: Exception) {
-        "0"
-    }
-}
-
 fun getBuildVersion(): String {
     val date = SimpleDateFormat("yyyyMMdd", Locale.US)
     return "${AndroidVersions.versionName}-${date.format(Date())}-${getGitSha().take(7)}"
@@ -400,17 +381,11 @@ dependencies {
     // Text distance
     implementation("info.debatty:java-string-similarity:2.0.0")
 
-    implementation("com.google.android.gms:play-services-auth:21.2.0")
-    implementation("com.google.android.gms:play-services-oss-licenses:17.1.0")
-
     // TLS 1.3 support for Android < 10
     implementation("org.conscrypt:conscrypt-android:2.5.3")
 
     // Android Chart
     implementation("com.github.PhilJay:MPAndroidChart:v3.1.0")
-
-    // Google Drive Backup
-    implementation("com.google.android.gms:play-services-auth:21.3.0")
     implementation("com.google.api-client:google-api-client-android:2.7.2") {
         exclude(group = "org.apache.httpcomponents")
     }
@@ -431,7 +406,6 @@ tasks {
             "-opt-in=androidx.compose.foundation.layout.ExperimentalLayoutApi",
             "-opt-in=androidx.compose.material.ExperimentalMaterialApi",
             "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api",
-            "-opt-in=androidx.compose.material.ExperimentalMaterialApi",
             "-opt-in=androidx.compose.ui.ExperimentalComposeUiApi",
             "-opt-in=androidx.compose.foundation.ExperimentalFoundationApi",
             "-opt-in=androidx.compose.animation.ExperimentalAnimationApi",
@@ -440,7 +414,6 @@ tasks {
             "-opt-in=com.google.accompanist.permissions.ExperimentalPermissionsApi",
             "-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi",
             "-opt-in=kotlinx.coroutines.FlowPreview",
-            "-opt-in=kotlinx.coroutines.ExperimentalCoroutinesApi",
             "-opt-in=kotlinx.coroutines.InternalCoroutinesApi",
             "-opt-in=kotlinx.serialization.ExperimentalSerializationApi",
         )

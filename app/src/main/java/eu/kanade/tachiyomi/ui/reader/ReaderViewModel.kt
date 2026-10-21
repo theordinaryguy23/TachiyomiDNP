@@ -53,6 +53,8 @@ import eu.kanade.tachiyomi.util.system.withUIContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -152,7 +154,7 @@ class ReaderViewModel(
 
     private var chapterItems = emptyList<ReaderChapterItem>()
 
-    private var scope = CoroutineScope(Job() + Dispatchers.Default)
+    private var scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private var hasTrackers: Boolean = false
     private val checkTrackers: (Manga) -> Unit = { manga ->
@@ -822,11 +824,21 @@ class ReaderViewModel(
         ImageUtil.findImageType(stream2) ?: throw Exception("Not an image")
         val imageBytes = stream1().readBytes()
         val imageBitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+            ?: throw Exception("Failed to decode first page bitmap")
 
         val imageBytes2 = stream2().readBytes()
         val imageBitmap2 = BitmapFactory.decodeByteArray(imageBytes2, 0, imageBytes2.size)
+            ?: run {
+                imageBitmap.recycle()
+                throw Exception("Failed to decode second page bitmap")
+            }
 
-        val stream = ImageUtil.mergeBitmaps(imageBitmap, imageBitmap2, isLTR, bg)
+        val stream = try {
+            ImageUtil.mergeBitmaps(imageBitmap, imageBitmap2, isLTR, bg)
+        } finally {
+            imageBitmap.recycle()
+            imageBitmap2.recycle()
+        }
         directory.mkdirs()
 
         val chapter = page1.chapter.chapter
@@ -939,9 +951,13 @@ class ReaderViewModel(
         val destDir = File(context.cacheDir, "shared_image")
 
         viewModelScope.launchNonCancellable {
-            destDir.deleteRecursively() // Keep only the last shared file
-            val file = saveImage(page, destDir, manga)
-            eventChannel.send(Event.ShareImage(file, page))
+            try {
+                destDir.deleteRecursively() // Keep only the last shared file
+                val file = saveImage(page, destDir, manga)
+                eventChannel.send(Event.ShareImage(file, page))
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to share image")
+            }
         }
     }
 
@@ -1102,6 +1118,7 @@ class ReaderViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        scope.cancel()
         subscriptions.forEach { it.unsubscribe() }
         subscriptions.clear()
     }

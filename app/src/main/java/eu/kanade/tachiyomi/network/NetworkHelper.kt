@@ -90,9 +90,6 @@ class NetworkHelper(
     @Suppress("UNUSED")
     val cloudflareClient by lazy {
         client
-            .newBuilder()
-            .addInterceptor(cloudflareInterceptor)
-            .build()
     }
 
     val defaultUserAgent

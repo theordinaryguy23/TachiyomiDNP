@@ -30,7 +30,7 @@ class HistorySyncManager(
         private const val COLLECTION_MANGAS = "mangas"
     }
 
-    private val firestore: FirebaseFirestore = FirebaseFirestore.getInstance()
+    private val firestore: FirebaseFirestore by lazy { FirebaseFirestore.getInstance() }
 
     /**
      * Uploads a single history entry to Firestore when a chapter is read.
@@ -171,9 +171,11 @@ class HistorySyncManager(
             val docs = firestore.collection("$COLLECTION_USERS/$userId/$COLLECTION_HISTORY")
                 .get()
                 .await()
-            val batch = firestore.batch()
-            docs.getDocuments().forEach { batch.delete(it.reference) }
-            batch.commit().await()
+            docs.documents.chunked(500).forEach { chunk ->
+                val batch = firestore.batch()
+                chunk.forEach { batch.delete(it.reference) }
+                batch.commit().await()
+            }
             Timber.d("Cleared all cloud history for user: $userId")
         } catch (e: Exception) {
             Timber.e(e, "Failed to clear cloud history")

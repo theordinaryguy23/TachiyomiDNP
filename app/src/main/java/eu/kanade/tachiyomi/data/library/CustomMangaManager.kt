@@ -73,8 +73,8 @@ class CustomMangaManager(
 
     private fun saveCustomInfo() {
         val jsonElements = customMangaMap.values.map { it.toJson() }
+        editJson.delete()
         if (jsonElements.isNotEmpty()) {
-            editJson.delete()
             editJson.writeText(Json.encodeToString(MangaList(jsonElements)))
         }
     }
