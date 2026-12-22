@@ -1,0 +1,32 @@
+[package]
+name = "tachiyomidnp-desktop"
+version = "1.9.5"
+edition = "2021"
+description = "TachiyomiDNP native Rust desktop edition (MangaDex + Suwayomi bridge)"
+license = "Apache-2.0"
+
+[[bin]]
+name = "TachiyomiDNP"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0"
+chrono = { version = "0.4", features = ["serde"] }
+directories = "6.0"
+eframe = { version = "0.31", default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }
+egui = "0.31"
+image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "sync"] }
+urlencoding = "2.1"
+
+[target.'cfg(windows)'.dependencies]
+# Keep subsystem GUI on release builds on Windows so no stray console window pops up.
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

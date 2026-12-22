@@ -85,3 +85,6 @@ sdk.dir
 
 # Local agent artifacts
 .artifacts/
+
+# Rust desktop build output
+desktop/target/
