@@ -36,6 +36,7 @@ import eu.kanade.tachiyomi.shared.model.Manga
 import eu.kanade.tachiyomi.shared.model.SearchResult
 import eu.kanade.tachiyomi.shared.search.GlobalSearchService
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 fun main() = application {
@@ -119,6 +120,7 @@ private fun DesktopSearchScreen(
     var chapters by remember { mutableStateOf<List<MangaChapter>>(emptyList()) }
     var detailLoading by remember { mutableStateOf(false) }
     var detailError by remember { mutableStateOf<String?>(null) }
+    var detailJob by remember { mutableStateOf<Job?>(null) }
 
     selectedManga?.let { manga ->
         Column(
@@ -126,9 +128,12 @@ private fun DesktopSearchScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Button(onClick = {
+                detailJob?.cancel()
+                detailJob = null
                 selectedManga = null
                 details = null
                 chapters = emptyList()
+                detailLoading = false
                 detailError = null
             }) {
                 Text("← Back to search")
@@ -221,24 +226,35 @@ private fun DesktopSearchScreen(
                     Text(manga.url, style = MaterialTheme.typography.bodySmall)
                     manga.author?.let { Text("Author: $it", style = MaterialTheme.typography.bodySmall) }
                     Button(onClick = {
+                        detailJob?.cancel()
                         selectedManga = manga
                         details = null
                         chapters = emptyList()
                         detailLoading = true
                         detailError = null
                         val mangaId = manga.url.substringAfterLast('/')
-                        scope.launch {
+                        lateinit var currentJob: Job
+                        currentJob = scope.launch {
                             try {
-                                details = mangaDexSource.details(mangaId)
-                                chapters = mangaDexSource.chapters(mangaId)
+                                val loadedDetails = mangaDexSource.details(mangaId)
+                                val loadedChapters = mangaDexSource.chapters(mangaId)
+                                if (detailJob === currentJob) {
+                                    details = loadedDetails
+                                    chapters = loadedChapters
+                                }
                             } catch (error: CancellationException) {
                                 throw error
                             } catch (error: Exception) {
-                                detailError = error.message ?: "Could not load manga details."
+                                if (detailJob === currentJob) {
+                                    detailError = error.message ?: "Could not load manga details."
+                                }
                             } finally {
-                                detailLoading = false
+                                if (detailJob === currentJob) {
+                                    detailLoading = false
+                                }
                             }
                         }
+                        detailJob = currentJob
                     }) {
                         Text("Details & chapters")
                     }

@@ -117,9 +117,6 @@ android {
     buildTypes {
         getByName("debug") {
             versionNameSuffix = "-d${getCommitCount()}"
-            if (signingConfigs.getByName("release").storeFile != null) {
-                signingConfig = signingConfigs.getByName("release")
-            }
         }
         getByName("release") {
             if (signingConfigs.getByName("release").storeFile != null) {

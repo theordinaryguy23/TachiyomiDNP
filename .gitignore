@@ -82,3 +82,6 @@ Thumbs.db
 # Kotlin
 .kotlin/
 sdk.dir
+
+# Local agent artifacts
+.artifacts/

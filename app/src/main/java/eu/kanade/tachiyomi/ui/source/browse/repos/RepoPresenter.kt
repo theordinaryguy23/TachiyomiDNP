@@ -4,7 +4,8 @@ import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.ui.base.presenter.BaseCoroutinePresenter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uy.kohesive.injekt.Injekt
@@ -17,11 +18,8 @@ class RepoPresenter(
     private val controller: RepoController,
     private val preferences: PreferencesHelper = Injekt.get(),
 ) : BaseCoroutinePresenter<RepoController>() {
-    private var scope = CoroutineScope(Job() + Dispatchers.Default)
+    private var scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    /**
-     * List containing repos.
-     */
     /**
      * List containing repos.
      */
@@ -30,7 +28,7 @@ class RepoPresenter(
             preferences
                 .extensionRepos()
                 .get()
-                .map { "$it/index.pb" }
+                .map { formatStoredRepoUrl(it) }
                 .sorted()
                 .toSet()
         set(value) = preferences.extensionRepos().set(
@@ -40,6 +38,11 @@ class RepoPresenter(
                     .removeSuffix("/repo.json")
             }.toSet(),
         )
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
 
     /**
      * Called when the presenter is created.
@@ -131,15 +134,26 @@ class RepoPresenter(
     companion object {
         private val repoRegex = "^https://.*/(repo\\.json|index\\.min\\.json|index\\.pb)$".toRegex()
         private val githubRepoRegex = "https://(?:raw.githubusercontent.com|github.com)/(.+?)/(.+?)/.+".toRegex()
+        private val keiyoushiRepoRegex =
+            "^https://(?:github\\.com/keiyoushi/extensions(?:-source)?(?:\\.git)?|keiyoushi\\.github\\.io/extensions)/?$".toRegex(RegexOption.IGNORE_CASE)
         const val CREATE_REPO_ITEM = "create_repo"
+
+        internal fun formatStoredRepoUrl(url: String): String {
+            val trimmed = url.trim().trimEnd('/')
+            return if (
+                trimmed.endsWith("/repo.json") ||
+                trimmed.endsWith("/index.min.json") ||
+                trimmed.endsWith("/index.pb")
+            ) {
+                trimmed
+            } else {
+                "$trimmed/index.pb"
+            }
+        }
 
         fun normalizeRepoUrl(url: String): String {
             val trimmed = url.trim().trimEnd('/')
-            if (trimmed.contains("github.com/keiyoushi/extensions-source") ||
-                trimmed.contains("github.com/keiyoushi/extensions") ||
-                trimmed.contains("raw.githubusercontent.com/keiyoushi/extensions") ||
-                trimmed.contains("keiyoushi.github.io/extensions")
-            ) {
+            if (trimmed.matches(keiyoushiRepoRegex)) {
                 return "https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.pb"
             }
             val ghMatch = "^https://github\\.com/([^/]+)/([^/]+)/?$".toRegex().find(trimmed)

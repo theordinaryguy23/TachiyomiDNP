@@ -520,6 +520,8 @@ class PreferencesHelper(
     // History sync
     fun syncEnabled() = flowPrefs.getBoolean(Keys.syncEnabled, false)
     fun autoSync() = flowPrefs.getBoolean(Keys.autoSync, false)
+    fun lastLibrarySyncTime() = flowPrefs.getLong(Keys.lastLibrarySyncTime, 0L)
+    fun lastCategorySyncTime() = flowPrefs.getLong(Keys.lastCategorySyncTime, 0L)
 
     fun googleSyncEnabled() = flowPrefs.getBoolean(Keys.googleDriveBackupEnabled, false)
     fun googleSyncAccount() = flowPrefs.getString(Keys.googleDriveBackupAccount, "")

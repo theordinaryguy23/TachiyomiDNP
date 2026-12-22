@@ -128,17 +128,17 @@ class SyncWorker(
 
             when (syncType) {
                 SYNC_TYPE_HISTORY -> {
-                    historySyncManager.uploadAllHistory(userId)
                     val merged = historySyncManager.mergeHistory(userId)
+                    historySyncManager.uploadAllHistory(userId)
                     Timber.d("History sync complete: $merged entries merged")
                 }
                 SYNC_TYPE_LIBRARY -> {
-                    librarySyncManager.uploadAllMangas(userId)
-                    librarySyncManager.uploadCategories(userId)
-                    librarySyncManager.uploadMangaCategories(userId)
                     val mangas = librarySyncManager.mergeMangas(userId)
                     val cats = librarySyncManager.mergeCategories(userId)
                     val mc = librarySyncManager.mergeMangaCategories(userId)
+                    librarySyncManager.uploadAllMangas(userId)
+                    librarySyncManager.uploadCategories(userId)
+                    librarySyncManager.uploadMangaCategories(userId)
                     Timber.d("Library sync complete: $mangas mangas, $cats categories, $mc manga-categories")
                 }
                 SYNC_TYPE_UPLOAD -> {
@@ -154,17 +154,17 @@ class SyncWorker(
                     librarySyncManager.mergeMangaCategories(userId)
                 }
                 SYNC_TYPE_FULL -> {
-                    // History first (most important)
-                    historySyncManager.uploadAllHistory(userId)
+                    // Pull remote changes first so local uploads do not shadow them
                     val historyMerged = historySyncManager.mergeHistory(userId)
+                    historySyncManager.uploadAllHistory(userId)
 
                     // Then library
-                    librarySyncManager.uploadAllMangas(userId)
-                    librarySyncManager.uploadCategories(userId)
-                    librarySyncManager.uploadMangaCategories(userId)
                     val mangas = librarySyncManager.mergeMangas(userId)
                     val cats = librarySyncManager.mergeCategories(userId)
                     val mc = librarySyncManager.mergeMangaCategories(userId)
+                    librarySyncManager.uploadAllMangas(userId)
+                    librarySyncManager.uploadCategories(userId)
+                    librarySyncManager.uploadMangaCategories(userId)
 
                     Timber.d("Full sync complete: history=$historyMerged, mangas=$mangas, cats=$cats, mc=$mc")
                 }

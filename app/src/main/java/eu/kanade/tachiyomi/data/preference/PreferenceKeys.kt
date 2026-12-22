@@ -241,6 +241,8 @@ object PreferenceKeys {
     const val syncEnabled = "sync_enabled"
     const val autoSync = "auto_sync"
     const val syncAccount = "sync_account"
+    const val lastLibrarySyncTime = "last_library_sync_time"
+    const val lastCategorySyncTime = "last_category_sync_time"
 
     const val googleDriveBackupEnabled = "google_drive_backup_enabled"
     const val googleDriveBackupAccount = "google_drive_backup_account"

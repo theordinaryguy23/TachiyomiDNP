@@ -63,11 +63,11 @@ extensions will not work there.
 ### APK Variants
 | Variant | Architecture | Size | Notes |
 |---------|-------------|------|-------|
-| `TachiyomiDNP-1.9.0-release-arm64-v8a.apk` | arm64-v8a | ~35 MB | **Recommended** for most devices |
-| `TachiyomiDNP-1.9.0-release-armeabi-v7a.apk` | armeabi-v7a | ~30 MB | Older 32-bit devices |
-| `TachiyomiDNP-1.9.0-release-x86_64.apk` | x86_64 | ~38 MB | Emulators |
-| `TachiyomiDNP-1.9.0-release-x86.apk` | x86 | ~32 MB | Legacy emulators |
-| `TachiyomiDNP-1.9.0-release-universal.apk` | All | ~90 MB | Universal (all ABIs) |
+| `TachiyomiDNP-1.9.5-release-arm64-v8a.apk` | arm64-v8a | ~35 MB | **Recommended** for most devices |
+| `TachiyomiDNP-1.9.5-release-armeabi-v7a.apk` | armeabi-v7a | ~30 MB | Older 32-bit devices |
+| `TachiyomiDNP-1.9.5-release-x86_64.apk` | x86_64 | ~38 MB | Emulators |
+| `TachiyomiDNP-1.9.5-release-x86.apk` | x86 | ~32 MB | Legacy emulators |
+| `TachiyomiDNP-1.9.5-release-universal.apk` | All | ~90 MB | Universal (all ABIs) |
 
 ---
 
@@ -228,11 +228,11 @@ build if it regresses:
 APKs are generated at:
 ```
 app/build/outputs/apk/standard/release/
-├── TachiyomiDNP-1.9.0-release-arm64-v8a.apk
-├── TachiyomiDNP-1.9.0-release-armeabi-v7a.apk
-├── TachiyomiDNP-1.9.0-release-x86_64.apk
-├── TachiyomiDNP-1.9.0-release-x86.apk
-└── TachiyomiDNP-1.9.0-release-universal.apk
+├── TachiyomiDNP-1.9.5-release-arm64-v8a.apk
+├── TachiyomiDNP-1.9.5-release-armeabi-v7a.apk
+├── TachiyomiDNP-1.9.5-release-x86_64.apk
+├── TachiyomiDNP-1.9.5-release-x86.apk
+└── TachiyomiDNP-1.9.5-release-universal.apk
 ```
 
 ### Gradle Configuration

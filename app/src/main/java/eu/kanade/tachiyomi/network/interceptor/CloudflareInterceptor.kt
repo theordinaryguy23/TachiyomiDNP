@@ -18,6 +18,7 @@ import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 import timber.log.Timber
 
 class CloudflareInterceptor(
@@ -30,7 +31,7 @@ class CloudflareInterceptor(
 
     override fun shouldIntercept(response: Response): Boolean {
         // Check if Cloudflare anti-bot is on AND it's actually a JS challenge, not a geo-block
-        if ((response.code !in ERROR_CODES) || (response.header("Server") !in SERVER_CHECK)) return false
+        if (!isCloudflareErrorCode(response.code) || (response.header("Server") !in SERVER_CHECK)) return false
         // Peek at the body: only trigger WebView solving on an actual Cloudflare challenge
         // page (presence of the challenge-error elements). Geo-blocks (HTTP 451/522 etc.)
         // or generic 403s should NOT trigger the WebView bypass — doing so causes an
@@ -40,15 +41,7 @@ class CloudflareInterceptor(
                 response.peekBody(1024 * 1024L).string(),
                 response.request.url.toString(),
             )
-            document.getElementById("challenge-error-title") != null ||
-                document.getElementById("challenge-error-text") != null ||
-                document.getElementById("challenge-form") != null ||
-                document.getElementById("challenge-running") != null ||
-                document.getElementById("cf-challenge") != null ||
-                document.getElementById("cf-wrapper") != null ||
-                document.getElementsByClass("cf-turnstile").isNotEmpty() ||
-                document.title().contains("Just a moment", ignoreCase = true) ||
-                document.title().contains("Attention Required", ignoreCase = true)
+            hasChallengeMarkers(document)
         } catch (e: Exception) {
             Timber.w(e, "Failed to parse response body for Cloudflare check")
             false
@@ -62,22 +55,24 @@ class CloudflareInterceptor(
     ): Response {
         var currentRequest = request
         var currentResponse = response
+        var currentUserAgent = request.header("User-Agent") ?: defaultUserAgentProvider()
         var attempts = 0
         val maxAttempts = 2
 
         while (attempts < maxAttempts) {
             try {
                 currentResponse.close()
-                cookieManager.remove(currentRequest.url, COOKIE_NAMES, 0)
+                // Read old cf_clearance BEFORE removing it so bypass detection can compare accurately.
                 val oldCookie =
                     cookieManager
                         .get(currentRequest.url)
                         .firstOrNull { it.name == "cf_clearance" }
+                cookieManager.remove(currentRequest.url, COOKIE_NAMES, 0)
                 resolveWithWebView(currentRequest, oldCookie)
 
                 val newRequest = currentRequest.newBuilder()
                     .removeHeader("User-Agent")
-                    .addHeader("User-Agent", defaultUserAgentProvider())
+                    .addHeader("User-Agent", currentUserAgent)
                     .build()
 
                 val newResponse = chain.proceed(newRequest)
@@ -92,9 +87,10 @@ class CloudflareInterceptor(
                 if (attempts < maxAttempts && rotateUserAgent != null) {
                     val newUa = rotateUserAgent.invoke()
                     Timber.d("Cloudflare bypass failed on attempt $attempts. Rotating User-Agent to: $newUa")
+                    currentUserAgent = newUa
                     currentRequest = currentRequest.newBuilder()
                         .removeHeader("User-Agent")
-                        .addHeader("User-Agent", newUa)
+                        .addHeader("User-Agent", currentUserAgent)
                         .build()
                 } else {
                     launchUI {
@@ -113,7 +109,6 @@ class CloudflareInterceptor(
         throw IOException(context.getString(R.string.failed_to_bypass_cloudflare))
     }
 
-
     @SuppressLint("SetJavaScriptEnabled")
     private fun resolveWithWebView(
         originalRequest: Request,
@@ -125,9 +120,9 @@ class CloudflareInterceptor(
 
         var webView: WebView? = null
 
-        var challengeFound = false
-        var cloudflareBypassed = false
-        var isWebViewOutdated = false
+        val challengeFound = AtomicBoolean(false)
+        val cloudflareBypassed = AtomicBoolean(false)
+        val isWebViewOutdated = AtomicBoolean(false)
 
         val origRequestUrl = originalRequest.url.toString()
         val headers = parseHeaders(originalRequest.headers)
@@ -156,13 +151,23 @@ class CloudflareInterceptor(
                         }
 
                         if (isCloudFlareBypassed()) {
-                            cloudflareBypassed = true
+                            cloudflareBypassed.set(true)
                             latch.countDown()
+                            return
                         }
 
-                        if (url == origRequestUrl && !challengeFound) {
-                            // The first request didn't return the challenge, abort.
-                            latch.countDown()
+                        if (url == origRequestUrl && !challengeFound.get()) {
+                            // Some JS/Turnstile challenges return HTTP 200 without triggering onReceivedErrorCompat.
+                            // Check page title/DOM before aborting so active challenges have time to resolve.
+                            view.evaluateJavascript(
+                                "(function(){return !!(document.title.match(/just a moment|attention required/i)||document.getElementById('challenge-form')||document.getElementById('challenge-running')||document.getElementById('cf-challenge')||document.getElementById('cf-wrapper')||document.querySelector('.cf-turnstile'));})()",
+                            ) { result ->
+                                if (result == "true") {
+                                    challengeFound.set(true)
+                                } else if (!challengeFound.get() && !cloudflareBypassed.get()) {
+                                    latch.countDown()
+                                }
+                            }
                         }
                     }
 
@@ -174,9 +179,9 @@ class CloudflareInterceptor(
                         isMainFrame: Boolean,
                     ) {
                         if (isMainFrame) {
-                            if (errorCode in ERROR_CODES) {
+                            if (isCloudflareErrorCode(errorCode)) {
                                 // Found the Cloudflare challenge page.
-                                challengeFound = true
+                                challengeFound.set(true)
                             } else {
                                 // Unlock thread, the challenge wasn't found.
                                 latch.countDown()
@@ -191,9 +196,9 @@ class CloudflareInterceptor(
         latch.awaitFor15Seconds()
 
         executor.execute {
-            if (!cloudflareBypassed) {
-                isWebViewOutdated = webView?.isOutdated() == true
-                if (isWebViewOutdated) {
+            if (!cloudflareBypassed.get()) {
+                isWebViewOutdated.set(webView?.isOutdated() == true)
+                if (isWebViewOutdated.get()) {
                     context.toast(R.string.please_update_webview, Toast.LENGTH_LONG)
                 }
             }
@@ -205,14 +210,29 @@ class CloudflareInterceptor(
         }
 
         // Throw exception if we failed to bypass Cloudflare
-        if (!cloudflareBypassed) {
+        if (!cloudflareBypassed.get()) {
             throw CloudflareBypassException()
         }
     }
-}
 
-private val ERROR_CODES = listOf(403, 429, 503)
-private val SERVER_CHECK = arrayOf("cloudflare-nginx", "cloudflare")
-private val COOKIE_NAMES = listOf("cf_clearance")
+    internal companion object {
+        internal val ERROR_CODES = listOf(403, 503)
+        private val SERVER_CHECK = arrayOf("cloudflare-nginx", "cloudflare")
+        private val COOKIE_NAMES = listOf("cf_clearance")
+
+        internal fun isCloudflareErrorCode(code: Int): Boolean = code in ERROR_CODES
+
+        internal fun hasChallengeMarkers(document: org.jsoup.nodes.Document): Boolean =
+            document.getElementById("challenge-error-title") != null ||
+                document.getElementById("challenge-error-text") != null ||
+                document.getElementById("challenge-form") != null ||
+                document.getElementById("challenge-running") != null ||
+                document.getElementById("cf-challenge") != null ||
+                document.getElementById("cf-wrapper") != null ||
+                document.getElementsByClass("cf-turnstile").isNotEmpty() ||
+                document.title().contains("Just a moment", ignoreCase = true) ||
+                document.title().contains("Attention Required", ignoreCase = true)
+    }
+}
 
 private class CloudflareBypassException : Exception()

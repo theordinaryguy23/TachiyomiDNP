@@ -7,7 +7,7 @@
 
 set -e
 
-GOOGLE_SERVICES_FILE="app/src/standard/google-services.json"
+GOOGLE_SERVICES_FILE="app/google-services.json"
 
 if [ -z "$GOOGLE_SERVICES_JSON" ]; then
     if [ -f "$GOOGLE_SERVICES_FILE" ]; then
@@ -26,7 +26,7 @@ if [ -z "$GOOGLE_SERVICES_JSON" ]; then
         echo "Example:"
         echo "  export GOOGLE_SERVICES_JSON='{\"project_info\":...}'"
         echo ""
-        echo "Or create app/src/standard/google-services.json manually"
+        echo "Or create app/google-services.json manually"
         exit 1
     fi
 fi

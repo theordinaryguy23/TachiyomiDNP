@@ -25,6 +25,10 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
 
+      - name: Run desktop unit tests
+        shell: pwsh
+        run: .\gradlew.bat :shared:test :desktop:test --no-daemon --stacktrace
+
       - name: Build Windows desktop application
         shell: pwsh
         run: |

@@ -18,7 +18,7 @@ import java.util.Date
  * Manages syncing reading history between devices via Firestore.
  *
  * Firestore structure:
- *   users/{userId}/history/{chapterId} -> { mangaId, mangaTitle, mangaUrl, chapterUrl, lastRead, timeRead, updatedAt }
+ *   users/{userId}/history/h_{hash} -> { source, mangaId, mangaTitle, mangaUrl, chapterId, chapterUrl, chapterName, lastRead, timeRead, updatedAt }
  */
 class HistorySyncManager(
     private val db: DatabaseHelper,
@@ -27,7 +27,6 @@ class HistorySyncManager(
     companion object {
         private const val COLLECTION_USERS = "users"
         private const val COLLECTION_HISTORY = "history"
-        private const val COLLECTION_MANGAS = "mangas"
     }
 
     private val firestore: FirebaseFirestore by lazy { FirebaseFirestore.getInstance() }
@@ -37,10 +36,13 @@ class HistorySyncManager(
      * Called from ReaderViewModel after saving history locally.
      */
     suspend fun uploadHistoryEntry(userId: String, history: History, manga: Manga) {
+        if (manga.url.isBlank()) return
         try {
             val chapter = db.getChapter(history.chapter_id).executeAsBlocking() ?: return
+            if (chapter.url.isBlank()) return
             val data = hashMapOf(
-                "mangaId" to manga.id,
+                "source" to manga.source,
+                "mangaId" to (manga.id ?: 0L),
                 "mangaTitle" to manga.title,
                 "mangaUrl" to manga.url,
                 "chapterId" to history.chapter_id,
@@ -50,7 +52,7 @@ class HistorySyncManager(
                 "timeRead" to history.time_read,
                 "updatedAt" to Timestamp.now(),
             )
-            getHistoryDoc(userId, history.chapter_id)
+            getHistoryDoc(userId, manga.source, manga.url, chapter.url)
                 .set(data, SetOptions.merge())
                 .await()
             Timber.d("Uploaded history: ${manga.title} - ${chapter.name}")
@@ -61,14 +63,17 @@ class HistorySyncManager(
 
     /**
      * Downloads all history entries from Firestore for a user.
+     * Legacy documents lacking mangaUrl or chapterUrl are skipped to avoid cross-device ID collisions.
      */
     suspend fun downloadHistoryEntries(userId: String): List<HistorySyncData> {
         return try {
             val snapshot = firestore.collection("$COLLECTION_USERS/$userId/$COLLECTION_HISTORY")
                 .get()
                 .await()
-            snapshot.getDocuments().mapNotNull { doc ->
-                doc.toObject(HistorySyncData::class.java)
+            snapshot.documents.mapNotNull { doc ->
+                val parsed = doc.toObject(HistorySyncData::class.java) ?: return@mapNotNull null
+                if (parsed.mangaUrl.isBlank() || parsed.chapterUrl.isBlank()) return@mapNotNull null
+                parsed
             }
         } catch (e: Exception) {
             Timber.e(e, "Failed to download history entries")
@@ -91,14 +96,19 @@ class HistorySyncManager(
                 customLimit = 10000,
             ).executeAsBlocking()
 
+            val validEntries = recentHistory.filter {
+                it.manga.url.isNotBlank() && it.chapter.url.isNotBlank()
+            }
+            val uploadTimestamp = Timestamp.now()
             var count = 0
-            val batches = recentHistory.chunked(500)
+            val batches = validEntries.chunked(500)
             for (batch in batches) {
                 val writeBatch = firestore.batch()
                 batch.forEach { item ->
                     val chapterId = item.history.chapter_id
                     val data = hashMapOf(
-                        "mangaId" to item.manga.id,
+                        "source" to item.manga.source,
+                        "mangaId" to (item.manga.id ?: 0L),
                         "mangaTitle" to item.manga.title,
                         "mangaUrl" to item.manga.url,
                         "chapterId" to chapterId,
@@ -106,9 +116,13 @@ class HistorySyncManager(
                         "chapterName" to item.chapter.name,
                         "lastRead" to item.history.last_read,
                         "timeRead" to item.history.time_read,
-                        "updatedAt" to Timestamp.now(),
+                        "updatedAt" to uploadTimestamp,
                     )
-                    writeBatch.set(getHistoryDoc(userId, chapterId), data, SetOptions.merge())
+                    writeBatch.set(
+                        getHistoryDoc(userId, item.manga.source, item.manga.url, item.chapter.url),
+                        data,
+                        SetOptions.merge(),
+                    )
                 }
                 writeBatch.commit().await()
                 count += batch.size
@@ -120,10 +134,11 @@ class HistorySyncManager(
     }
 
     /**
-     * Merges remote history with local history.
+     * Merges remote history with local history using natural (source, mangaUrl, chapterUrl) keys.
      * For each remote entry:
-     * - If chapter exists locally: keep the most recent last_read
-     * - If chapter doesn't exist locally: skip (can't sync without local manga)
+     * - Resolves local manga and chapter via natural keys
+     * - Inserts missing history rows if the chapter exists locally
+     * - Preserves the maximum last_read and time_read across devices
      * Returns the number of entries merged/updated.
      */
     suspend fun mergeHistory(userId: String): Int {
@@ -133,30 +148,33 @@ class HistorySyncManager(
         var mergedCount = 0
         for (remote in remoteEntries) {
             try {
-                val localHistory = db.getHistoryByChapterId(remote.chapterId).executeAsBlocking()
+                val localManga = db.getManga(remote.mangaUrl, remote.source).executeAsBlocking() ?: continue
+                val localMangaId = localManga.id ?: continue
+                val localChapter = db.getChapter(remote.chapterUrl, localMangaId).executeAsBlocking() ?: continue
+                val localChapterId = localChapter.id ?: continue
+                val localHistory = db.getHistoryByChapterId(localChapterId).executeAsBlocking()
 
                 if (localHistory == null) {
-                    // Chapter not in local library — skip
-                    continue
-                }
-
-                if (remote.lastRead > localHistory.last_read) {
-                    // Remote is newer — update local
-                    val updatedHistory = History.create(
-                        localHistory.let {
-                            // We need to get the chapter to create history
-                            db.getChapter(remote.chapterId).executeAsBlocking() ?: continue
-                        }
-                        ).apply {
-                            id = localHistory.id
-                            last_read = remote.lastRead
-                            time_read = maxOf(time_read, remote.timeRead)
-                        }
+                    val newHistory = History.create(localChapter).apply {
+                        last_read = remote.lastRead
+                        time_read = remote.timeRead
+                    }
+                    db.upsertHistoryLastRead(newHistory).executeAsBlocking()
+                    mergedCount++
+                } else if (
+                    remote.lastRead > localHistory.last_read ||
+                    remote.timeRead > localHistory.time_read
+                ) {
+                    val updatedHistory = History.create(localChapter).apply {
+                        id = localHistory.id
+                        last_read = maxOf(localHistory.last_read, remote.lastRead)
+                        time_read = SyncKeyHelper.resolveMergedTimeRead(localHistory.time_read, remote.timeRead)
+                    }
                     db.upsertHistoryLastRead(updatedHistory).executeAsBlocking()
                     mergedCount++
                 }
             } catch (e: Exception) {
-                Timber.e(e, "Failed to merge history for chapterId: ${remote.chapterId}")
+                Timber.e(e, "Failed to merge history for ${remote.mangaUrl} / ${remote.chapterUrl}")
             }
         }
         Timber.d("Merge complete: $mergedCount entries updated")
@@ -183,16 +201,19 @@ class HistorySyncManager(
     }
 
     /**
-     * Returns the Firestore document reference for a history entry by chapter ID.
+     * Returns the Firestore document reference for a history entry by natural keys.
      */
-    private fun getHistoryDoc(userId: String, chapterId: Long) =
-        firestore.document("$COLLECTION_USERS/$userId/$COLLECTION_HISTORY/ch_$chapterId")
+    private fun getHistoryDoc(userId: String, source: Long, mangaUrl: String, chapterUrl: String) =
+        firestore.document(
+            "$COLLECTION_USERS/$userId/$COLLECTION_HISTORY/${SyncKeyHelper.historyKey(source, mangaUrl, chapterUrl)}",
+        )
 }
 
 /**
  * Data class for syncing history entries to/from Firestore.
  */
 data class HistorySyncData(
+    val source: Long = 0L,
     val mangaId: Long? = null,
     val mangaTitle: String = "",
     val mangaUrl: String = "",

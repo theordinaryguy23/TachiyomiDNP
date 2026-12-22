@@ -54,11 +54,16 @@ class DownloadPageLoader(
         val archiveFile = chapterPath.filePath?.let { File(it) }?.takeIf { it.canRead() }
             ?: run {
                 val temp = File.createTempFile("cbz_${chapter.chapter.id ?: 0}_", ".cbz", context.cacheDir)
-                chapterPath.openInputStream()?.use { input ->
-                    temp.outputStream().use { output ->
-                        input.copyTo(output)
-                    }
-                } ?: throw IOException("Could not open archive stream for ${chapterPath.uri}")
+                try {
+                    chapterPath.openInputStream()?.use { input ->
+                        temp.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    } ?: throw IOException("Could not open archive stream for ${chapterPath.uri}")
+                } catch (e: Throwable) {
+                    temp.delete()
+                    throw e
+                }
                 tempArchiveFile = temp
                 temp
             }

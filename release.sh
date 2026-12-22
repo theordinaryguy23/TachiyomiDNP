@@ -4,10 +4,21 @@
 
 set -e
 
-VERSION="${1:-v1.8.0}"
-APK_PATH="${2:-/home/rere/TachiyomiDNP/app/build/outputs/apk/standard/release/app-standard-arm64-v8a-release.apk}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+VERSION="${1:-}"
+if [ -z "$VERSION" ]; then
+    VERSION_NAME=$(grep -oE 'versionName = "[^"]+"' "${SCRIPT_DIR}/buildSrc/src/main/kotlin/Dependencies.kt" | cut -d'"' -f2)
+    VERSION="v${VERSION_NAME}"
+fi
+CLEAN_VERSION="${VERSION#v}"
+APK_PATH="${2:-${SCRIPT_DIR}/app/build/outputs/apk/standard/release/TachiyomiDNP-${CLEAN_VERSION}-release-arm64-v8a.apk}"
 REPO="theordinaryguy23/TachiyomiDNP"
 TAG="${VERSION}"
+
+if [ -z "${GITHUB_TOKEN:-}" ]; then
+    echo "ERROR: GITHUB_TOKEN environment variable is not set"
+    exit 1
+fi
 
 echo "=== TachiyomiDNP Release Script ==="
 echo "Version: ${VERSION}"
@@ -25,24 +36,26 @@ echo "APK size: ${APK_SIZE}"
 
 # Rename APK with version
 APK_DIR=$(dirname "$APK_PATH")
-APK_NAME="TachiyomiDNP-${VERSION}-arm64-v8a.apk"
+APK_NAME="TachiyomiDNP-${CLEAN_VERSION}-release-arm64-v8a.apk"
 APK_RENAMED="${APK_DIR}/${APK_NAME}"
-cp "$APK_PATH" "$APK_RENAMED"
-echo "Renamed APK to: ${APK_NAME}"
+if [ "$APK_PATH" != "$APK_RENAMED" ]; then
+    cp "$APK_PATH" "$APK_RENAMED"
+    echo "Copied APK to: ${APK_NAME}"
+fi
 
 # Create GitHub release using API
 echo ""
 echo "Creating GitHub release ${TAG}..."
 
 # Create release
-RELEASE_RESPONSE=$(curl -s -X POST \
+RELEASE_RESPONSE=$(curl -sS --fail-with-body -X POST \
     -H "Authorization: token ${GITHUB_TOKEN}" \
     -H "Accept: application/vnd.github.v3+json" \
     "https://api.github.com/repos/${REPO}/releases" \
     -d "{
         \"tag_name\": \"${TAG}\",
         \"name\": \"TachiyomiDNP ${VERSION}\",
-        \"body\": \"## TachiyomiDNP ${VERSION}\\n\\n### Changes\\n- See CHANGELOG.md for details\\n\\n### APK\\n- arm64-v8a: ${APK_NAME} (${APK_SIZE})\\n\\n### Minimum Requirements\\n- Android 6.0 (API 23)+\\n- 2 GB RAM\\n- ARM64/ARMv7/x86_64\",
+        \"body\": \"## TachiyomiDNP ${VERSION}\\n\\n### Changes\\n- See CHANGELOG.md for details\\n\\n### APK\\n- arm64-v8a: ${APK_NAME} (${APK_SIZE})\\n\\n### Minimum Requirements\\n- Android 8.0 (API 26)+\\n- 2 GB RAM\\n- ARM64/ARMv7/x86/x86_64\",
         \"draft\": false,
         \"prerelease\": false
     }")
@@ -61,11 +74,11 @@ echo "Release created: ID ${RELEASE_ID}"
 echo "Uploading APK..."
 UPLOAD_URL="https://uploads.github.com/repos/${REPO}/releases/${RELEASE_ID}/assets?name=${APK_NAME}"
 
-curl -s -X POST \
+curl -sS --fail-with-body -X POST \
     -H "Authorization: token ${GITHUB_TOKEN}" \
     -H "Content-Type: application/vnd.android.package-archive" \
     --data-binary @"${APK_RENAMED}" \
-    "${UPLOAD_URL}"
+    "${UPLOAD_URL}" > /dev/null
 
 echo ""
 echo "=== Release Complete ==="

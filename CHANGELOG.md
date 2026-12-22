@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.9.5
+
+### Bug Fixes & Stability Improvements
+- **Cloud Sync (Firestore)**: Added deterministic SHA-256 natural keys (`SyncKeyHelper`) for manga, categories, manga-category links, and reading history to eliminate cross-device SQLite ID collisions; preserved `remote.favorite` on new entries; propagated unfavorited previously-synced entries during full sync; inserted missing history rows and preserved `maxOf(local, remote)` `time_read`; switched sync merge comparisons to dedicated watermark preferences; and reordered `SyncWorker` to merge remote changes before uploading local state.
+- **Cloudflare Bypass**: Read existing `cf_clearance` before clearing it, preserved rotated `User-Agent` across retries, converted shared bypass flags to `AtomicBoolean`, checked JS/Turnstile DOM markers before aborting on HTTP 200 challenge pages, and removed HTTP `429` from `ERROR_CODES`.
+- **Extension Repos, Reader & Trackers**: Added descriptive errors on empty repos and recursion depth/cycle guards in `ExtensionApi`; stopped double-appending `/index.pb` and tightened Keiyoushi repo matching in `RepoPresenter`; fixed temp `.cbz` cleanup on copy errors in `DownloadPageLoader`; replaced unimplemented `TODO(...)` tracker `search()` calls in `Kavita`, `Komga`, and `Suwayomi` with `emptyList()`; and fixed coroutine leaks with `SupervisorJob()` and `onDestroy` cancellation in presenters and dialogs.
+- **Desktop**: Cancelled stale in-flight MangaDex details/chapters requests, converted HTTP calls to cancellable `sendAsync` with HTTP `429` retry/backoff, updated `User-Agent` to `1.9.5`, aligned `kotlinx-coroutines` / `kotlinx-serialization` to `1.11.0`, and added unit tests in `windows-desktop.yml`.
+- **Build, Manifest, Auth & Scripts**: Stopped signing `debug` builds with the release keystore; added `maxSdkVersion="29"` on `WRITE_EXTERNAL_STORAGE`, removed deprecated `preserveLegacyExternalStorage`, and exported `UpdatesGridGlanceReceiver` and `SyncBootReceiver`; removed the hardcoded fallback `default_web_client_id` in `GoogleAuthManager` and isolated sign-out calls; fixed `release.sh`, `scripts/setup-firebase.sh`, redundant rename step in `build.yml`, `.gitignore` (`.artifacts/`), and `README.md`.
+
 ## v1.9.4
 
 ### Bug Fixes & Stability Improvements

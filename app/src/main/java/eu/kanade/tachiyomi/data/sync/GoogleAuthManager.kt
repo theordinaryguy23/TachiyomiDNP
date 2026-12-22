@@ -37,8 +37,8 @@ class GoogleAuthManager(private val context: Context) {
             val webClientId = context.getString(resId)
             gsoBuilder.requestIdToken(webClientId)
         } else {
-            Timber.w("default_web_client_id resource not found. Using fallback ID.")
-            gsoBuilder.requestIdToken("602437167181-31854fe5851f25a88a5404.apps.googleusercontent.com")
+            Timber.e("default_web_client_id resource not found; configure google-services.json to enable Google Sign-In.")
+            throw IllegalStateException("Google Sign-In is not configured (missing default_web_client_id)")
         }
 
         GoogleSignIn.getClient(context, gsoBuilder.build())
@@ -103,10 +103,14 @@ class GoogleAuthManager(private val context: Context) {
     suspend fun signOut() {
         try {
             googleSignInClient.signOut().await()
+        } catch (e: Exception) {
+            Timber.e(e, "Google sign-out failed")
+        }
+        try {
             firebaseAuth?.signOut()
             Timber.d("Sign-out successful")
         } catch (e: Exception) {
-            Timber.e(e, "Sign-out failed")
+            Timber.e(e, "Firebase sign-out failed")
         }
     }
 

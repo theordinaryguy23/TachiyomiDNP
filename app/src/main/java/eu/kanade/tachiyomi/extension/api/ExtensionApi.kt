@@ -24,6 +24,10 @@ import java.io.ByteArrayInputStream
 import java.util.zip.GZIPInputStream
 
 internal class ExtensionApi {
+    companion object {
+        private const val MAX_INDEX_REDIRECT_DEPTH = 3
+    }
+
     private val json: Json by injectLazy()
     private val networkService: NetworkHelper by injectLazy()
     private val preferences: PreferencesHelper by injectLazy()
@@ -37,7 +41,7 @@ internal class ExtensionApi {
             val extensions = repos.flatMap { getExtensions(it) }
 
             if (extensions.isEmpty()) {
-                throw Exception()
+                throw Exception("No extensions found in configured repositories")
             }
 
             extensions
@@ -115,7 +119,16 @@ internal class ExtensionApi {
         return emptyList()
     }
 
-    private suspend fun fetchIndex(url: String): List<Extension.Available> {
+    private suspend fun fetchIndex(
+        url: String,
+        depth: Int = 0,
+        visited: Set<String> = emptySet(),
+    ): List<Extension.Available> {
+        if (depth > MAX_INDEX_REDIRECT_DEPTH || url in visited) {
+            Timber.w("Stopping recursive extension index fetch at depth=$depth url=$url")
+            return emptyList()
+        }
+
         val response =
             networkService.client
                 .newCall(GET(url))
@@ -134,7 +147,8 @@ internal class ExtensionApi {
                     val repoInfo = json.decodeFromString<RepoInfo>(text)
                     val indexV2 = repoInfo.indexV2
                     if (indexV2 != null) {
-                        fetchIndex(resolveRelativeOrAbsoluteUrl(repoUrl, indexV2))
+                        val nextUrl = resolveRelativeOrAbsoluteUrl(repoUrl, indexV2)
+                        fetchIndex(nextUrl, depth = depth + 1, visited = visited + url)
                     } else {
                         emptyList()
                     }

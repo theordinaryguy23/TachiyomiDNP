@@ -91,9 +91,7 @@ class Komga(
 
     override suspend fun bind(track: Track): Track = track
 
-    override suspend fun search(query: String): List<TrackSearch> {
-        TODO("Not yet implemented: search")
-    }
+    override suspend fun search(query: String): List<TrackSearch> = emptyList()
 
     override suspend fun refresh(track: Track): Track {
         val remoteTrack = api.getTrackSearch(track.tracking_url)
