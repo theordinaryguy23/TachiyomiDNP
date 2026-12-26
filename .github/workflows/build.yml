@@ -16,7 +16,7 @@ on:
       release_tag:
         description: 'Release tag name (used when triggered manually)'
         required: false
-        default: 'v1.9.5'
+        default: 'v1.9.6'
         type: string
       prerelease:
         description: 'Mark release as pre-release / beta'

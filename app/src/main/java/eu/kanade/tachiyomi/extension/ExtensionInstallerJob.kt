@@ -18,22 +18,18 @@ import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.InstallStep
+import eu.kanade.tachiyomi.ui.extension.ExtensionIntallInfo
 import eu.kanade.tachiyomi.util.system.jobIsRunning
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.localeContext
 import eu.kanade.tachiyomi.util.system.notificationManager
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.tryToSetForeground
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -42,6 +38,7 @@ import timber.log.Timber
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.lang.ref.WeakReference
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.max
 
 class ExtensionInstallerJob(
@@ -52,11 +49,9 @@ class ExtensionInstallerJob(
 
     private val preferences: PreferencesHelper = Injekt.get()
 
-    private var activeInstalls = mutableListOf<String>()
+    private val activeInstalls = CopyOnWriteArrayList<String>()
 
     val extensionManager: ExtensionManager = Injekt.get()
-
-    private var emitScope = CoroutineScope(Job() + Dispatchers.Default)
 
     private var job: Job? = null
 
@@ -103,67 +98,74 @@ class ExtensionInstallerJob(
                 installedExt.versionCode < it.versionCode || installedExt.libVersion < it.libVersion
             }
 
-        activeInstalls = list.map { it.pkgName }.toMutableList()
-        emitScope.launch { list.forEach { extensionManager.setPending(it.pkgName) } }
-        var installed = 0
-        val installedExtensions = mutableListOf<ExtensionManager.ExtensionInfo>()
-        val requestSemaphore = Semaphore(3)
-        coroutineScope {
-            job =
-                launchIO {
-                    list
-                        .map { extension ->
-                            async {
-                                requestSemaphore.withPermit {
-                                    extensionManager
-                                        .installExtension(extension, this)
-                                        .collect {
-                                            if (it.first.isCompleted()) {
-                                                activeInstalls.remove(extension.pkgName)
-                                                installedExtensions.add(extension)
-                                                installed++
-                                                val prefCount = preferences.extensionUpdatesCount().get()
-                                                preferences
-                                                    .extensionUpdatesCount()
-                                                    .set(max(prefCount - 1, 0))
-                                            }
-                                            notifier.showProgressNotification(installed, list.size)
-                                            if (activeInstalls.isEmpty() || isStopped) {
-                                                cancel()
-                                            }
-                                        }
-                                }
-                            }
-                        }.awaitAll()
+        activeInstalls.clear()
+        activeInstalls.addAll(list.map { it.pkgName })
+        list.forEach { extensionManager.setPending(it.pkgName) }
+        notifier.showProgressNotification(0, list.size)
+
+        var batchResult = BatchInstallResult(emptyList(), emptyList())
+        try {
+            coroutineScope {
+                job =
+                    launchIO {
+                        batchResult =
+                            runBatchInstalls(
+                                extensions = list,
+                                activeInstalls = activeInstalls,
+                                isStopped = { isStopped },
+                                installExtension = { ext ->
+                                    extensionManager.installExtension(ext, this)
+                                },
+                                onExtensionInstalled = {
+                                    val prefCount = preferences.extensionUpdatesCount().get()
+                                    preferences
+                                        .extensionUpdatesCount()
+                                        .set(max(prefCount - 1, 0))
+                                },
+                                onExtensionFailed = { ext ->
+                                    extensionManager.setInstallationResult(ext.pkgName, false)
+                                },
+                                onProgress = { completed, total ->
+                                    notifier.showProgressNotification(completed, total)
+                                },
+                            )
+                    }
+                job?.join()
+            }
+        } finally {
+            activeInstalls.forEach { extensionManager.cleanUpInstallation(it) }
+            activeInstalls.clear()
+            val hasChain =
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                    WorkManager.getInstance(context).getWorkInfosByTag(TAG).get().any {
+                        it.state == WorkInfo.State.BLOCKED
+                    }
                 }
+            if (!hasChain) {
+                extensionManager.emitToInstaller("Finished", (InstallStep.Installed to null))
+            }
+            if (instance?.get() == this) {
+                instance = null
+            }
+            if (!hasChain) {
+                context.notificationManager.cancel(Notifications.ID_EXTENSION_PROGRESS)
+            }
         }
 
-        if (showUpdatedNotification && installedExtensions.size > 0) {
-            notifier.showUpdatedNotification(installedExtensions, preferences.hideNotificationContent())
+        if (showUpdatedNotification && batchResult.succeeded.isNotEmpty()) {
+            notifier.showUpdatedNotification(batchResult.succeeded, preferences.hideNotificationContent())
         }
-        if (reRunUpdateCheck || installedExtensions.size != list.size) {
+        if (reRunUpdateCheck || batchResult.succeeded.size != list.size) {
             ExtensionUpdateJob.runJobAgain(context, NetworkType.CONNECTED, false)
         }
 
-        activeInstalls.forEach { extensionManager.cleanUpInstallation(it) }
-        activeInstalls.clear()
-        val hasChain =
-            withContext(Dispatchers.IO) {
-                WorkManager.getInstance(context).getWorkInfosByTag(TAG).get().any {
-                    it.state == WorkInfo.State.BLOCKED
-                }
-            }
-        if (!hasChain) {
-            extensionManager.emitToInstaller("Finished", (InstallStep.Installed to null))
-        }
-        if (instance?.get() == this) {
-            instance = null
-        }
-        if (!hasChain) {
-            context.notificationManager.cancel(Notifications.ID_EXTENSION_PROGRESS)
-        }
         return Result.success()
     }
+
+    internal data class BatchInstallResult(
+        val succeeded: List<ExtensionManager.ExtensionInfo>,
+        val failed: List<ExtensionManager.ExtensionInfo>,
+    )
 
     companion object {
         private const val TAG = "ExtensionInstaller"
@@ -175,6 +177,56 @@ class ExtensionInstallerJob(
         const val KEY_SHOW_UPDATED = "show_updated"
 
         private var instance: WeakReference<ExtensionInstallerJob>? = null
+
+        internal suspend fun runBatchInstalls(
+            extensions: List<ExtensionManager.ExtensionInfo>,
+            activeInstalls: MutableList<String>,
+            isStopped: () -> Boolean,
+            installExtension: suspend (ExtensionManager.ExtensionInfo) -> Flow<ExtensionIntallInfo>,
+            onExtensionInstalled: (ExtensionManager.ExtensionInfo) -> Unit,
+            onExtensionFailed: (ExtensionManager.ExtensionInfo) -> Unit,
+            onProgress: (completed: Int, total: Int) -> Unit,
+        ): BatchInstallResult {
+            val succeeded = mutableListOf<ExtensionManager.ExtensionInfo>()
+            val failed = mutableListOf<ExtensionManager.ExtensionInfo>()
+            var processedCount = 0
+
+            for (extension in extensions) {
+                if (isStopped()) {
+                    break
+                }
+
+                var terminalStep: InstallStep? = null
+                try {
+                    installExtension(extension).collect { info ->
+                        if (info.first.isCompleted()) {
+                            terminalStep = info.first
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.e(e, "Failed to update extension ${extension.pkgName}")
+                    terminalStep = InstallStep.Error
+                    onExtensionFailed(extension)
+                }
+
+                activeInstalls.remove(extension.pkgName)
+                processedCount++
+                if (terminalStep == InstallStep.Installed) {
+                    succeeded.add(extension)
+                    onExtensionInstalled(extension)
+                } else {
+                    failed.add(extension)
+                    if (terminalStep == null) {
+                        onExtensionFailed(extension)
+                    }
+                }
+                onProgress(processedCount, extensions.size)
+            }
+
+            return BatchInstallResult(succeeded = succeeded, failed = failed)
+        }
 
         fun start(
             context: Context,
@@ -189,6 +241,7 @@ class ExtensionInstallerJob(
             info: List<ExtensionManager.ExtensionInfo>,
             showUpdatedExtension: Int = -1,
         ) {
+            if (info.isEmpty()) return
             // chunked to satisfy input limits
             val requests =
                 info.chunked(32).map {
@@ -205,14 +258,14 @@ class ExtensionInstallerJob(
             var workContinuation =
                 WorkManager
                     .getInstance(context)
-                    .beginUniqueWork(TAG, ExistingWorkPolicy.REPLACE, requests.first())
+                    .beginUniqueWork(TAG, ExistingWorkPolicy.APPEND_OR_REPLACE, requests.first())
             for (i in 1 until requests.size) {
                 workContinuation = workContinuation.then(requests[i])
             }
             workContinuation.enqueue()
         }
 
-        fun activeInstalls(): List<String>? = instance?.get()?.activeInstalls
+        fun activeInstalls(): List<String>? = instance?.get()?.activeInstalls?.toList()
 
         fun removeActiveInstall(pkgName: String) = instance?.get()?.activeInstalls?.remove(pkgName)
 
@@ -224,3 +277,4 @@ class ExtensionInstallerJob(
         fun isRunning(context: Context) = WorkManager.getInstance(context).jobIsRunning(TAG)
     }
 }
+

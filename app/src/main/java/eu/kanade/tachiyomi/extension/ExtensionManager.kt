@@ -279,7 +279,7 @@ class ExtensionManager(
     }
 
     /**
-     * Sets the result of the installation of an extension.
+     * Sets the installing state of an extension by download id.
      *
      * @param downloadId The id of the download.
      */
@@ -288,6 +288,18 @@ class ExtensionManager(
         sessionId: Int,
     ) {
         val pkgName = getExtension(downloadId) ?: return
+        setInstalling(pkgName, sessionId)
+    }
+
+    /**
+     * Sets the installing state of an extension by package name.
+     *
+     * @param pkgName The package name of the extension.
+     */
+    fun setInstalling(
+        pkgName: String,
+        sessionId: Int,
+    ) {
         installer.setInstalling(pkgName, sessionId)
     }
 

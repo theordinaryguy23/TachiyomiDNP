@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.9.6
+
+### Bug Fixes & Stability Improvements
+- **Extension Batch Updates ("Update all")**: Serialized multi-extension updates in `ExtensionInstallerJob` and guarded OS installations (`PackageInstaller` and private installs) with an `installMutex` so overlapping sessions and confirmation dialogs no longer collide, stall, or drop remaining extensions.
+- **Extension Installer Reliability**: Replaced unsynchronized download/session maps with `ConcurrentHashMap`, synchronized `DownloadCompletionReceiver` registration/unregistration, buffered `downloadSharedFlow` with per-package `Channel` subscriptions so fast completions/errors are never missed, moved APK session streaming and private installs off the main thread, registered `setInstalling` before `session.commit` with `appPackageName`/`installReason` metadata, passed `EXTRA_PKG_NAME` through callbacks, and fixed `pollStatus`/`pollInstallStatus` coroutine leaks and premature `Done` emissions (adding a vanished-session fallback).
+- **Extension UI State & Accounting**: Stopped counting failed (`InstallStep.Error`) extensions as installed or decrementing update counts, switched `ExtensionInstallerJob` to `ExistingWorkPolicy.APPEND_OR_REPLACE`, preserved sibling `Pending`/`Installing`/`Retry` states across `"Finished/<pkg>"` events in `ExtensionBottomPresenter`, fixed `Update all` header button state calculation, and fixed non-local returns in `ExtensionBottomSheet`.
+
 ## v1.9.5
 
 ### Bug Fixes & Stability Improvements

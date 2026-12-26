@@ -16,6 +16,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 
 typealias ExtensionTuple =
     Triple<List<Extension.Installed>, List<Extension.Untrusted>, List<Extension.Available>>
@@ -27,7 +28,7 @@ typealias ExtensionIntallInfo = Pair<InstallStep, PackageInstaller.SessionInfo?>
 class ExtensionBottomPresenter : BaseMigrationPresenter<ExtensionBottomSheet>() {
     private var extensions = emptyList<ExtensionItem>()
 
-    private var currentDownloads = hashMapOf<String, ExtensionIntallInfo>()
+    private val currentDownloads = ConcurrentHashMap<String, ExtensionIntallInfo>()
 
     private var firstLoad = true
 
@@ -53,11 +54,14 @@ class ExtensionBottomPresenter : BaseMigrationPresenter<ExtensionBottomSheet>() 
         presenterScope.launch {
             extensionManager.downloadSharedFlow
                 .collect {
-                    if (it.first.startsWith("Finished") || it.first.startsWith("Uninstalled")) {
-                        if (it.first.startsWith("Finished")) {
-                            firstLoad = true
-                            currentDownloads.clear()
-                        }
+                    val shouldRebuild =
+                        applyFlowEventToDownloads(
+                            eventKey = it.first,
+                            installInfo = it.second,
+                            currentDownloads = currentDownloads,
+                            getInstallInfo = extensionManager::getInstallInfo,
+                        )
+                    if (shouldRebuild) {
                         extensions =
                             toItems(
                                 Triple(
@@ -73,14 +77,6 @@ class ExtensionBottomPresenter : BaseMigrationPresenter<ExtensionBottomSheet>() 
                         extensions.find { item ->
                             it.first == item.extension.pkgName
                         } ?: return@collect
-                    when (it.second.first) {
-                        InstallStep.Installed, InstallStep.Error -> {
-                            currentDownloads.remove(extension.extension.pkgName)
-                        }
-                        else -> {
-                            currentDownloads[extension.extension.pkgName] = it.second
-                        }
-                    }
                     val item = updateInstallStep(extension.extension, it.second.first, it.second.second)
                     if (item != null) {
                         withUIContext { view?.downloadUpdate(item) }
@@ -117,7 +113,7 @@ class ExtensionBottomPresenter : BaseMigrationPresenter<ExtensionBottomSheet>() 
             val listOfExtensions = installed + untrusted + available
             listOfExtensions.forEach {
                 val installInfo = extensionManager.getInstallInfo(it.pkgName) ?: return@forEach
-                currentDownloads[it.pkgName] = installInfo
+                currentDownloads.putIfAbsent(it.pkgName, installInfo)
             }
             firstLoad = false
         }
@@ -165,7 +161,7 @@ class ExtensionBottomPresenter : BaseMigrationPresenter<ExtensionBottomSheet>() 
                         updatesSorted.size,
                     ),
                     updatesSorted.size,
-                    items.count { it.extension.pkgName in currentDownloads.keys } != updatesSorted.size,
+                    canUpdateAll(updatesSorted, currentDownloads),
                 )
             items +=
                 updatesSorted.map { extension ->
@@ -247,7 +243,7 @@ class ExtensionBottomPresenter : BaseMigrationPresenter<ExtensionBottomSheet>() 
                     presenterScope,
                 ).collect {
                     when (it.first) {
-                        InstallStep.Installed, InstallStep.Error -> {
+                        InstallStep.Installed, InstallStep.Done -> {
                             currentDownloads.remove(extension.pkgName)
                         }
                         else -> {
@@ -271,17 +267,22 @@ class ExtensionBottomPresenter : BaseMigrationPresenter<ExtensionBottomSheet>() 
     fun updateExtensions(extensions: List<Extension.Installed>) {
         if (extensions.isEmpty()) return
         val context = view?.context ?: return
-        extensions.forEach {
-            val pkgName = it.pkgName
-            currentDownloads[pkgName] = InstallStep.Pending to null
-            val item = updateInstallStep(it, InstallStep.Pending, null) ?: return@forEach
+        val availableExtensions = extensionManager.availableExtensionsFlow.value
+        val matchedPairs =
+            extensions.mapNotNull { installed ->
+                val available = availableExtensions.find { it.pkgName == installed.pkgName } ?: return@mapNotNull null
+                installed to available
+            }
+        if (matchedPairs.isEmpty()) return
+
+        matchedPairs.forEach { (installed, _) ->
+            currentDownloads[installed.pkgName] = InstallStep.Pending to null
+            val item = updateInstallStep(installed, InstallStep.Pending, null) ?: return@forEach
             view?.downloadUpdate(item)
         }
         ExtensionInstallerJob.start(
             context,
-            extensions.mapNotNull { extension ->
-                extensionManager.availableExtensionsFlow.value.find { it.pkgName == extension.pkgName }
-            },
+            matchedPairs.map { it.second },
         )
     }
 
@@ -302,4 +303,68 @@ class ExtensionBottomPresenter : BaseMigrationPresenter<ExtensionBottomSheet>() 
     ) {
         extensionManager.trust(pkgName, versionCode, signatureHash)
     }
+
+    companion object {
+        /**
+         * Applies a lifecycle event from [ExtensionManager.downloadSharedFlow] to [currentDownloads].
+         *
+         * Returns `true` when the full extension list should be rebuilt via [toItems].
+         */
+        internal fun applyFlowEventToDownloads(
+            eventKey: String,
+            installInfo: ExtensionIntallInfo,
+            currentDownloads: MutableMap<String, ExtensionIntallInfo>,
+            getInstallInfo: (String) -> ExtensionIntallInfo?,
+        ): Boolean {
+            if (eventKey.startsWith("Finished/Available/")) {
+                return true
+            }
+            if (eventKey.startsWith("Finished/")) {
+                val finishedPkg = eventKey.removePrefix("Finished/")
+                currentDownloads.remove(finishedPkg)
+                return true
+            }
+            if (eventKey == "Finished") {
+                val keys = currentDownloads.keys.toList()
+                for (pkgName in keys) {
+                    val existing = currentDownloads[pkgName]
+                    if (existing?.first == InstallStep.Error) {
+                        continue
+                    }
+                    val active = getInstallInfo(pkgName)
+                    if (active != null) {
+                        currentDownloads[pkgName] = active
+                    } else {
+                        currentDownloads.remove(pkgName)
+                    }
+                }
+                return true
+            }
+            if (eventKey.startsWith("Uninstalled/")) {
+                val uninstalledPkg = eventKey.removePrefix("Uninstalled/")
+                currentDownloads.remove(uninstalledPkg)
+                return true
+            }
+
+            when (installInfo.first) {
+                InstallStep.Installed, InstallStep.Done -> {
+                    currentDownloads.remove(eventKey)
+                }
+                else -> {
+                    currentDownloads[eventKey] = installInfo
+                }
+            }
+            return false
+        }
+
+        internal fun canUpdateAll(
+            updates: List<Extension.Installed>,
+            currentDownloads: Map<String, ExtensionIntallInfo>,
+        ): Boolean =
+            updates.any { ext ->
+                val step = currentDownloads[ext.pkgName]?.first
+                step == null || step == InstallStep.Error
+            }
+    }
 }
+

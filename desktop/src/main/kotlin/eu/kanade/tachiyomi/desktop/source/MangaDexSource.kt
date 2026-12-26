@@ -111,7 +111,7 @@ class MangaDexSource : MangaSource {
         }
 
     internal companion object {
-        internal const val USER_AGENT = "TachiyomiDNP-Desktop/1.9.5"
+        internal const val USER_AGENT = "TachiyomiDNP-Desktop/1.9.6"
         private val uuidRegex = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
         internal fun isUuid(value: String): Boolean = value.matches(uuidRegex)

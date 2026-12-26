@@ -28,7 +28,7 @@ compose.desktop {
                 org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi,
             )
             packageName = "TachiyomiDNP"
-            packageVersion = "1.9.5"
+            packageVersion = "1.9.6"
             description = "TachiyomiDNP Windows Desktop Edition"
         }
     }

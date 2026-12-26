@@ -259,8 +259,8 @@ class ExtensionBottomSheet
             val extensions =
                 items
                     ?.mapNotNull {
-                        val extItem = (extAdapter?.getItem(it) as? ExtensionItem) ?: return
-                        val extension = (extAdapter?.getItem(it) as? ExtensionItem)?.extension ?: return
+                        val extItem = (extAdapter?.getItem(it) as? ExtensionItem) ?: return@mapNotNull null
+                        val extension = extItem.extension
                         if ((extItem.installStep == null || extItem.installStep == InstallStep.Error) &&
                             extension is Extension.Installed &&
                             extension.hasUpdate
@@ -423,7 +423,7 @@ class ExtensionBottomSheet
             val items = extAdapter?.getSectionItemPositions(updateHeader) ?: return
             updateHeader.canUpdate =
                 items.any {
-                    val extItem = (extAdapter?.getItem(it) as? ExtensionItem) ?: return
+                    val extItem = (extAdapter?.getItem(it) as? ExtensionItem) ?: return@any false
                     extItem.installStep == null || extItem.installStep == InstallStep.Error
                 }
             extAdapter?.updateItem(updateHeader)

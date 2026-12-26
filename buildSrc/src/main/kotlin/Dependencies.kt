@@ -4,8 +4,8 @@ object AndroidVersions {
     const val compileSdk = 37
     const val minSdk = 26
     const val targetSdk = 37
-    const val versionCode = 124
-    const val versionName = "1.9.5"
+    const val versionCode = 125
+    const val versionName = "1.9.6"
     const val ndk = "23.1.7779620"
     const val kotlin = "2.4.10"
 }

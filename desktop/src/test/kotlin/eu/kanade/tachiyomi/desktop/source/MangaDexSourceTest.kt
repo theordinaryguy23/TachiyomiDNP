@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 class MangaDexSourceTest {
     @Test
     fun `user agent matches desktop package version`() {
-        assertEquals("TachiyomiDNP-Desktop/1.9.5", MangaDexSource.USER_AGENT)
+        assertEquals("TachiyomiDNP-Desktop/1.9.6", MangaDexSource.USER_AGENT)
     }
 
     @Test

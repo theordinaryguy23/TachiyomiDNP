@@ -59,7 +59,9 @@ class ShizukuInstaller(
             finishedQueue(this)
         }
 
-    fun isInQueue(pkgName: String) = queue.any { it.pkgName == pkgName }
+    fun isInQueue(pkgName: String): Boolean =
+        synchronized(queue) { queue.any { it.pkgName == pkgName } } ||
+            waitingInstall.get()?.pkgName == pkgName
 
     private val shizukuPermissionListener =
         object : Shizuku.OnRequestPermissionResultListener {
@@ -99,7 +101,7 @@ class ShizukuInstaller(
 
     @Suppress("BlockingMethodInNonBlockingContext")
     fun processEntry(entry: Entry) {
-        extensionManager.setInstalling(entry.downloadId, entry.uri.hashCode())
+        extensionManager.setInstalling(entry.pkgName, entry.uri.hashCode())
         ioScope.launch {
             var sessionId: String? = null
             try {
@@ -168,7 +170,7 @@ class ShizukuInstaller(
     fun continueQueue(succeeded: Boolean) {
         val completedEntry = waitingInstall.getAndSet(null)
         if (completedEntry != null) {
-            extensionManager.setInstallationResult(completedEntry.downloadId, succeeded)
+            extensionManager.setInstallationResult(completedEntry.pkgName, succeeded)
             checkQueue()
         }
     }
@@ -203,7 +205,7 @@ class ShizukuInstaller(
                 this.waitingInstall.set(null)
                 checkQueue()
             }
-            queue.forEach { extensionManager.setInstallationResult(it.downloadId, false) }
+            queue.forEach { extensionManager.setInstallationResult(it.pkgName, false) }
 //            extensionManager.up(downloadId, InstallStep.Idle)
         }
     }
@@ -217,9 +219,14 @@ class ShizukuInstaller(
         Shizuku.removeBinderDeadListener(shizukuDeadListener)
         Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
         ioScope.cancel()
-        LocalBroadcastManager.getInstance(context).unregisterReceiver(cancelReceiver)
-        queue.forEach { extensionManager.setInstallationResult(it.pkgName, false) }
-        queue.clear()
+        try {
+            LocalBroadcastManager.getInstance(context).unregisterReceiver(cancelReceiver)
+        } catch (_: Exception) {
+        }
+        synchronized(queue) {
+            queue.forEach { extensionManager.setInstallationResult(it.pkgName, false) }
+            queue.clear()
+        }
         waitingInstall.set(null)
     }
 
