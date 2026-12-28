@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.CatalogueSource
+import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.awaitMangaDetails
 import eu.kanade.tachiyomi.source.model.Filter
@@ -29,7 +30,11 @@ import eu.kanade.tachiyomi.ui.source.filter.TriStateItem
 import eu.kanade.tachiyomi.ui.source.filter.TriStateSectionItem
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.withUIContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
@@ -93,6 +98,9 @@ open class BrowseSourcePresenter(
      * Subscription for one request from the pager.
      */
     private var nextPageJob: Job? = null
+    private var pagerGeneration = 0L
+    var pageRetryRequired = false
+        private set
 
     var query = searchQuery ?: ""
 
@@ -158,6 +166,12 @@ open class BrowseSourcePresenter(
         this.query = query
         this.appliedFilters = filters
 
+        // Cancel the old request before switching pager/filters.
+        ++pagerGeneration
+        nextPageJob?.cancel()
+        nextPageJob = null
+        pageRetryRequired = false
+
         // Create a new pager.
         pager =
             createPager(
@@ -174,10 +188,12 @@ open class BrowseSourcePresenter(
         items.clear()
 
         // Prepare the pager.
+        val activePager = pager
+        val generation = pagerGeneration
         pagerJob?.cancel()
         pagerJob =
-            presenterScope.launchIO {
-                pager
+            presenterScope.launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+                activePager
                     .results()
                     .onEach { (page, second) ->
                         try {
@@ -186,7 +202,9 @@ open class BrowseSourcePresenter(
                                     .map { networkToLocalManga(it, sourceId) }
                                     .filter { !prefs.hideInLibraryItems().get() || !it.favorite }
                             if (mangas.isEmpty() && page == 1) {
-                                withUIContext { view?.onAddPageError(NoResultsException()) }
+                                withUIContext {
+                                    if (generation == pagerGeneration) view?.onAddPageError(NoResultsException())
+                                }
                                 return@onEach
                             }
                             initializeMangas(mangas)
@@ -194,8 +212,14 @@ open class BrowseSourcePresenter(
                                 mangas.map {
                                     BrowseSourceItem(it, browseAsList, sourceListType, outlineCovers)
                                 }
-                            this@BrowseSourcePresenter.items.addAll(items)
-                            withUIContext { view?.onAddPage(page, items) }
+                            withUIContext {
+                                if (generation == pagerGeneration) {
+                                    this@BrowseSourcePresenter.items.addAll(items)
+                                    view?.onAddPage(page, items)
+                                }
+                            }
+                        } catch (error: CancellationException) {
+                            throw error
                         } catch (error: Exception) {
                             Timber.e(error)
                         }
@@ -209,18 +233,28 @@ open class BrowseSourcePresenter(
     /**
      * Requests the next page for the active pager.
      */
-    fun requestNext() {
-        if (!hasNextPage()) return
+    fun requestNext(explicitRetry: Boolean = false) {
+        if (!hasNextPage() || nextPageJob?.isActive == true) return
+        if (pageRetryRequired && !explicitRetry) return
 
-        nextPageJob?.cancel()
-        nextPageJob =
-            presenterScope.launchIO {
-                try {
-                    pager.requestNextPage()
-                } catch (e: Throwable) {
-                    withUIContext { view?.onAddPageError(e) }
+        pageRetryRequired = false
+        val activePager = pager
+        val generation = pagerGeneration
+        nextPageJob = presenterScope.launchIO {
+            try {
+                activePager.requestNextPage()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                withUIContext {
+                    if (pagerGeneration == generation) {
+                        pageRetryRequired = true
+                        nextPageJob = null
+                        view?.onAddPageError(e)
+                    }
                 }
             }
+        }
     }
 
     /**
@@ -317,10 +351,10 @@ open class BrowseSourcePresenter(
         filters: FilterList,
     ): Pager =
         if (useLatest && query.isBlank() && !filtersChanged) {
-            LatestUpdatesPager(source)
+            LatestUpdatesPager(source) { source !is LocalSource && !prefs.incognitoMode().get() }
         } else {
             useLatest = false
-            BrowseSourcePager(source, query, filters)
+            BrowseSourcePager(source, query, filters) { source !is LocalSource && !prefs.incognitoMode().get() }
         }
 
     private fun FilterList.toItems(): List<IFlexible<*>> =

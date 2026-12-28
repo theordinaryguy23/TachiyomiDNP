@@ -18,6 +18,7 @@ import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.ui.migration.MigrationController
 import eu.kanade.tachiyomi.ui.source.browse.repos.RepoController
+import eu.kanade.tachiyomi.ui.source.health.SourceHealthController
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import uy.kohesive.injekt.injectLazy
 
@@ -33,6 +34,11 @@ class SettingsBrowseController : SettingsController() {
                 switchPreference {
                     bindTo(preferences.hideInLibraryItems())
                     titleRes = R.string.hide_in_library_items
+                }
+                preference {
+                    titleRes = R.string.source_health_title
+                    summaryRes = R.string.source_health_settings_summary
+                    onClick { router.pushController(SourceHealthController().withFadeTransaction()) }
                 }
             }
 

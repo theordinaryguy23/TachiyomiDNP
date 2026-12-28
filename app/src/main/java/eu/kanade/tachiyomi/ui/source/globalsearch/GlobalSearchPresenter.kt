@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.network.SourceSearchFailure
 import eu.kanade.tachiyomi.source.CatalogueSource
+import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.awaitMangaDetails
@@ -66,8 +67,12 @@ open class GlobalSearchPresenter(
 
     private val sharedSearchService =
         GlobalSearchService(sources = {
-            sources.map(::AndroidCatalogueSourceAdapter)
+            sources.map(::sourceAdapter)
         })
+
+    private fun sourceAdapter(source: CatalogueSource) = AndroidCatalogueSourceAdapter(source) {
+        source !is LocalSource && !preferences.incognitoMode().get()
+    }
 
     private var extensionFilter: String? = null
 
@@ -193,7 +198,7 @@ open class GlobalSearchPresenter(
         val generation = searchGeneration
         val slots = detailSlots
         val pinnedSourceIds = preferences.pinnedCatalogues().get()
-        val service = GlobalSearchService(sources = { listOf(AndroidCatalogueSourceAdapter(source)) })
+        val service = GlobalSearchService(sources = { listOf(sourceAdapter(source)) })
         retryJobs[sourceId] = presenterScope.launchIO {
             collectResults(service, activeQuery, generation, pinnedSourceIds, slots)
         }
