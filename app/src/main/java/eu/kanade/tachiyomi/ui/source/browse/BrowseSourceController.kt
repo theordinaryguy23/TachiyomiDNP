@@ -22,6 +22,7 @@ import com.google.android.material.snackbar.Snackbar
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.davidea.flexibleadapter.items.IFlexible
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.network.SourceSearchFailure
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.databinding.BrowseSourceControllerBinding
@@ -602,7 +603,7 @@ open class BrowseSourceController(
      * @param error the error received.
      */
     fun onAddPageError(error: Throwable) {
-        Timber.e(error)
+        if (presenter.source is LocalSource) Timber.e(error)
         val adapter = adapter ?: return
         adapter.onLoadMoreComplete(null)
         hideProgressBar()
@@ -618,7 +619,8 @@ open class BrowseSourceController(
                 } else {
                     showProgressBar()
                 }
-                presenter.requestNext()
+                adapter.endlessTargetCount = 0
+                presenter.requestNext(explicitRetry = true)
             }
 
         if (adapter.isEmpty) {
@@ -665,15 +667,17 @@ open class BrowseSourceController(
             return activity!!.getString(R.string.no_results_found)
         }
 
-        return when {
-            error is eu.kanade.tachiyomi.network.HttpException && error.code == 429 ->
-                "${error.message}: ${activity!!.getString(R.string.rate_limit_exceeded)}"
-            error.message == null -> ""
-            error.message!!.startsWith("HTTP error 429") ->
-                "${error.message}: ${activity!!.getString(R.string.rate_limit_exceeded)}"
-            error.message!!.startsWith("HTTP error") -> "${error.message}: ${activity!!.getString(R.string.check_site_in_web)}"
-            else -> error.message!!
+        if (presenter.source is LocalSource) return error.message.orEmpty()
+        val message = when (SourceSearchFailure.from(error)) {
+            SourceSearchFailure.VERIFICATION_REQUIRED -> R.string.cloudflare_verification_required
+            SourceSearchFailure.RATE_LIMITED -> R.string.rate_limit_exceeded
+            SourceSearchFailure.AUTH_REQUIRED -> R.string.source_search_auth_required
+            SourceSearchFailure.BLOCKED -> R.string.source_search_blocked
+            SourceSearchFailure.CONNECTION -> R.string.source_search_connection
+            SourceSearchFailure.UNAVAILABLE -> R.string.source_search_unavailable
+            SourceSearchFailure.UNKNOWN -> R.string.source_health_unknown
         }
+        return activity?.getString(message).orEmpty()
     }
 
     /**
@@ -692,7 +696,7 @@ open class BrowseSourceController(
         lastPosition: Int,
         currentPage: Int,
     ) {
-        if (presenter.hasNextPage()) {
+        if (presenter.hasNextPage() && !presenter.pageRetryRequired) {
             presenter.requestNext()
         } else {
             adapter?.onLoadMoreComplete(null)

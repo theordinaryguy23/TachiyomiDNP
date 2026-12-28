@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="source_health_title">Source Health Center</string>
+    <string name="source_health_settings_summary">Check catalogue status, retry one source, and view redacted diagnostics.</string>
+    <string name="source_health_description">Last catalogue request in this app session only; not a live uptime monitor. Tap a source to make one manual check. Nothing is checked automatically.</string>
+    <string name="source_health_diagnostics">Redacted source health</string>
+    <string name="source_health_copy_diagnostics">Copy redacted summary</string>
+    <string name="source_health_clear">Clear observations</string>
+    <string name="source_health_incognito">Source health is unavailable in incognito mode. No incognito activity is recorded.</string>
+    <string name="source_health_no_sources">No installed online catalogue sources.</string>
+    <string name="source_health_not_checked">Not checked this session</string>
+    <string name="source_health_healthy">Healthy (catalogue request succeeded)</string>
+    <string name="source_health_verification">Manual website verification required</string>
+    <string name="source_health_rate_limited">Rate limited — please wait before retrying</string>
+    <string name="source_health_auth">Sign-in required</string>
+    <string name="source_health_blocked">Request blocked by website</string>
+    <string name="source_health_connection">Connection failed</string>
+    <string name="source_health_unavailable">Website temporarily unavailable</string>
+    <string name="source_health_unknown">Catalogue request failed</string>
+    <string name="source_health_checking">Checking catalogue…</string>
+    <string name="source_health_check_now">Check catalogue</string>
+    <string name="source_health_check_explanation">Checks the first popular catalogue page of this source only; it does not replay your search or open other sources. If verification or sign-in is required, complete it in WebView first. For rate limits, wait before checking again.</string>
+    <string name="source_health_checked_at">Last checked: %1$s %2$s</string>
+</resources>

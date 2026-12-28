@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.source.browse
 
+import eu.kanade.tachiyomi.network.SourceHealthSession
 import eu.kanade.tachiyomi.source.CatalogueSource
 
 /**
@@ -7,9 +8,12 @@ import eu.kanade.tachiyomi.source.CatalogueSource
  */
 class LatestUpdatesPager(
     val source: CatalogueSource,
+    private val healthEnabled: () -> Boolean = { false },
 ) : Pager() {
     override suspend fun requestNextPage() {
-        val mangasPage = source.getLatestUpdates(currentPage)
+        val mangasPage = SourceHealthSession.observe(source.id, healthEnabled) {
+            source.getLatestUpdates(currentPage)
+        }
         onPageReceived(mangasPage)
     }
 }

@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.source.shared
 
+import eu.kanade.tachiyomi.network.SourceHealthSession
 import eu.kanade.tachiyomi.network.SourceSearchFailure
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.model.FilterList
@@ -13,6 +14,7 @@ import kotlinx.coroutines.CancellationException
  */
 class AndroidCatalogueSourceAdapter(
     private val source: CatalogueSource,
+    private val healthEnabled: () -> Boolean = { false },
 ) : MangaSource {
     override val id: Long
         get() = source.id
@@ -30,9 +32,9 @@ class AndroidCatalogueSourceAdapter(
         }
 
         return try {
-            source
-                .getSearchManga(1, query, filters)
-                .mangas
+            SourceHealthSession.observe(source.id, healthEnabled) {
+                source.getSearchManga(1, query, filters)
+            }.mangas
                 .take(10)
                 .map { manga ->
                     Manga(

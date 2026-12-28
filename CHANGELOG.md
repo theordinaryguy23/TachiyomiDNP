@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.9.8
+
+### In development
+- Source Health Center for latest catalogue health, explicit checks, and privacy-safe troubleshooting.
+- Accessible settings search and empty/loading/error states.
+- Upgraded regression QA to the v1.9.7 production signer and library data fixture.
+
 ## v1.9.7
 
 ### Stability, data safety and security

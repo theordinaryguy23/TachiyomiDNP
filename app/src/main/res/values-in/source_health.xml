@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="source_health_title">Pusat Kesehatan Sumber</string>
+    <string name="source_health_settings_summary">Periksa status katalog, coba lagi satu sumber, dan lihat diagnostik tersamarkan.</string>
+    <string name="source_health_description">Hanya permintaan katalog terakhir dalam sesi aplikasi ini; bukan pemantauan langsung. Ketuk sumber untuk satu pemeriksaan manual. Tidak ada pemeriksaan otomatis.</string>
+    <string name="source_health_diagnostics">Kesehatan sumber tersamarkan</string>
+    <string name="source_health_copy_diagnostics">Salin ringkasan tersamarkan</string>
+    <string name="source_health_clear">Hapus pengamatan</string>
+    <string name="source_health_incognito">Kesehatan sumber tidak tersedia dalam mode penyamaran. Aktivitas penyamaran tidak dicatat.</string>
+    <string name="source_health_no_sources">Tidak ada sumber katalog daring yang terpasang.</string>
+    <string name="source_health_not_checked">Belum diperiksa dalam sesi ini</string>
+    <string name="source_health_healthy">Sehat (permintaan katalog berhasil)</string>
+    <string name="source_health_verification">Verifikasi situs secara manual diperlukan</string>
+    <string name="source_health_rate_limited">Dibatasi — tunggu sebelum mencoba lagi</string>
+    <string name="source_health_auth">Perlu masuk akun</string>
+    <string name="source_health_blocked">Permintaan diblokir situs</string>
+    <string name="source_health_connection">Koneksi gagal</string>
+    <string name="source_health_unavailable">Situs sementara tidak tersedia</string>
+    <string name="source_health_unknown">Permintaan katalog gagal</string>
+    <string name="source_health_checking">Memeriksa katalog…</string>
+    <string name="source_health_check_now">Periksa katalog</string>
+    <string name="source_health_check_explanation">Memeriksa halaman katalog populer pertama sumber ini saja; tidak mengulang pencarian Anda atau membuka sumber lain. Jika perlu verifikasi atau masuk akun, selesaikan dahulu di WebView. Jika dibatasi, tunggu sebelum memeriksa lagi.</string>
+    <string name="source_health_checked_at">Pemeriksaan terakhir: %1$s %2$s</string>
+</resources>

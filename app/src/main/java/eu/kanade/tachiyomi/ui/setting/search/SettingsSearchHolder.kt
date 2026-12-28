@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.setting.search
 
 import android.view.View
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.isVisible
 import eu.davidea.viewholders.FlexibleViewHolder
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.databinding.SettingsSearchControllerCardBinding
@@ -24,7 +25,7 @@ class SettingsSearchHolder(
     init {
         binding.titleWrapper.setOnClickListener {
             adapter.getItem(bindingAdapterPosition)?.let {
-                val ctrl = it.settingsSearchResult.searchController::class.createInstance()
+                val ctrl = it.settingsSearchResult.searchController.createInstance()
                 ctrl.preferenceKey = it.settingsSearchResult.key
 
                 // must pass a new Controller instance to avoid this error https://github.com/bluelinelabs/Conductor/issues/446
@@ -42,6 +43,7 @@ class SettingsSearchHolder(
         val color = ColorUtils.setAlphaComponent(itemView.context.getResourceColor(R.attr.colorSecondary), 75)
         binding.searchResultPrefTitle.text = item.settingsSearchResult.title.highlightText(item.searchResult, color)
         binding.searchResultPrefSummary.text = item.settingsSearchResult.summary.highlightText(item.searchResult, color)
+        binding.searchResultPrefSummary.isVisible = item.settingsSearchResult.summary.isNotBlank()
         binding.searchResultPrefBreadcrumb.text = item.settingsSearchResult.breadcrumb.highlightText(item.searchResult, color)
     }
 }

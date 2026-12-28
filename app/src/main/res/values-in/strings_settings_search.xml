@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="setting_search_prompt">Cari berdasarkan nama atau kategori pengaturan.</string>
+    <string name="setting_search_loading">Memuat pengaturan…</string>
+    <string name="setting_search_load_error">Pengaturan tidak dapat dimuat. Coba lagi.</string>
+</resources>
