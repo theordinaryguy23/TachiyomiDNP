@@ -387,76 +387,56 @@ object ImageUtil {
     }
 
     /**
-     * Check whether the image is wide (which we consider a double-page spread).
-     *
-     * @return true if the width is greater than the height
+     * Read only image dimensions from a disposable probe stream. Do not retain an entire
+     * compressed page solely to reset the stream.
      */
-    fun isWideImage(imageStream: BufferedInputStream): Boolean {
-        val options = extractImageOptions(imageStream)
-        imageStream.reset()
-        return options.outWidth > options.outHeight
+    fun imageDimensions(imageStream: InputStream): Pair<Int, Int> {
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeStream(imageStream, null, options)
+        return options.outWidth to options.outHeight
     }
 
+    /**
+     * Stack a preflighted full-resolution spread. Caller reopens the original on failure.
+     * Lossless PNG preserves source pixels, including text and odd-width center edges.
+     */
     fun splitAndStackBitmap(
         imageStream: InputStream,
         rightSideOnTop: Boolean,
         hasMargins: Boolean,
         progressCallback: ((Int) -> Unit)? = null,
-    ): ByteArrayInputStream {
-        val imageBytes = imageStream.readBytes()
-        val imageBitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
-            ?: return ByteArrayInputStream(imageBytes)
-
-        val height = imageBitmap.height
-        val width = imageBitmap.width
-        val gap = if (hasMargins) 15.dpToPx else 0
-        val result = Bitmap.createBitmap(width / 2, height * 2 + gap, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(result)
-        canvas.drawColor(Color.BLACK)
-        progressCallback?.invoke(98)
-        val upperPart =
-            Rect(
-                0,
-                0,
-                result.width,
-                result.height / 2,
-            )
-        val lowerPart =
-            Rect(
-                0,
-                result.height / 2 + gap,
-                result.width,
-                result.height,
-            )
-        canvas.drawBitmap(
-            imageBitmap,
-            Rect(
-                if (!rightSideOnTop) 0 else width / 2,
-                0,
-                if (!rightSideOnTop) width / 2 else width,
-                height,
-            ),
-            upperPart,
-            null,
-        )
-        canvas.drawBitmap(
-            imageBitmap,
-            Rect(
-                if (rightSideOnTop) 0 else width / 2,
-                0,
-                if (rightSideOnTop) width / 2 else width,
-                height,
-            ),
-            lowerPart,
-            null,
-        )
-        progressCallback?.invoke(99)
-        val output = ByteArrayOutputStream()
-        result.compress(Bitmap.CompressFormat.JPEG, 100, output)
-        result.recycle()
-        imageBitmap.recycle()
-        progressCallback?.invoke(100)
-        return ByteArrayInputStream(output.toByteArray())
+    ): ByteArrayInputStream? {
+        val imageBitmap = BitmapFactory.decodeStream(imageStream) ?: return null
+        try {
+            val height = imageBitmap.height
+            val width = imageBitmap.width
+            if (width <= height || height <= 0) return null
+            val gap = if (hasMargins) 15.dpToPx else 0
+            val leftWidth = width / 2
+            val rightWidth = width - leftWidth
+            val result = Bitmap.createBitmap(rightWidth, height * 2 + gap, Bitmap.Config.ARGB_8888)
+            try {
+                val canvas = Canvas(result)
+                canvas.drawColor(Color.BLACK)
+                progressCallback?.invoke(98)
+                val left = Rect(0, 0, leftWidth, height)
+                val right = Rect(leftWidth, 0, width, height)
+                val upper = if (rightSideOnTop) right else left
+                val lower = if (rightSideOnTop) left else right
+                val lowerTop = height + gap
+                canvas.drawBitmap(imageBitmap, upper, Rect(0, 0, upper.width(), height), null)
+                canvas.drawBitmap(imageBitmap, lower, Rect(0, lowerTop, lower.width(), lowerTop + height), null)
+                progressCallback?.invoke(99)
+                val output = ByteArrayOutputStream()
+                if (!result.compress(Bitmap.CompressFormat.PNG, 100, output)) return null
+                progressCallback?.invoke(100)
+                return ByteArrayInputStream(output.toByteArray())
+            } finally {
+                result.recycle()
+            }
+        } finally {
+            imageBitmap.recycle()
+        }
     }
 
     fun mergeBitmaps(
