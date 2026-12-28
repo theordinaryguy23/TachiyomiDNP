@@ -4,9 +4,6 @@ import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.download.model.DownloadQueue
 import eu.kanade.tachiyomi.ui.base.presenter.BaseCoroutinePresenter
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import uy.kohesive.injekt.injectLazy
 
 /**
@@ -17,7 +14,7 @@ class DownloadBottomPresenter : BaseCoroutinePresenter<DownloadBottomSheet>() {
      * Download manager.
      */
     val downloadManager: DownloadManager by injectLazy()
-    var items = listOf<DownloadHeaderItem>()
+    private var shownRevision = Long.MIN_VALUE
 
     /**
      * Property to get the queue from the download manager.
@@ -25,43 +22,21 @@ class DownloadBottomPresenter : BaseCoroutinePresenter<DownloadBottomSheet>() {
     val downloadQueue: DownloadQueue
         get() = downloadManager.queue
 
+    // Main-thread callers rebuild only on queue membership/order changes, not byte progress.
     fun getItems() {
-        presenterScope.launch {
-            val items =
-                downloadQueue
-                    .groupBy { it.source }
-                    .map { entry ->
-                        DownloadHeaderItem(entry.key.id, entry.key.name, entry.value.size).apply {
-                            addSubItems(0, entry.value.map { DownloadItem(it, this) })
-                        }
-                    }
-            val hasChanged =
-                if (this@DownloadBottomPresenter.items.size != items.size ||
-                    this@DownloadBottomPresenter.items.sumOf { it.subItemsCount } != items.sumOf { it.subItemsCount }
-                ) {
-                    true
-                } else {
-                    val oldItemsIds =
-                        this@DownloadBottomPresenter
-                            .items
-                            .map { header ->
-                                header.subItems.mapNotNull { it.download.chapter.id }
-                            }.flatten()
-                            .toLongArray()
-                    val newItemsIds =
-                        items
-                            .map { header ->
-                                header.subItems.mapNotNull { it.download.chapter.id }
-                            }.flatten()
-                            .toLongArray()
-                    !oldItemsIds.contentEquals(newItemsIds)
-                }
-            this@DownloadBottomPresenter.items = items
-            if (hasChanged) {
-                withContext(Dispatchers.Main) { view?.onNextDownloads(items) }
+        val revision = downloadQueue.revision
+        if (revision == shownRevision) return
+        val snapshot = downloadQueue.snapshot()
+        val items = snapshot.groupBy { it.source }.map { entry ->
+            DownloadHeaderItem(entry.key.id, entry.key.name, entry.value.size).apply {
+                addSubItems(0, entry.value.map { DownloadItem(it, this) })
             }
         }
+        shownRevision = revision
+        view?.onNextDownloads(items)
     }
+
+    fun retryFailed(download: Download) = downloadManager.retryFailed(download)
 
     /**
      * Pauses the download queue.

@@ -712,7 +712,6 @@ class RecentsController(
         if (updateDLSheet) {
             binding.downloadBottomSheet.dlBottomSheet.update(!presenter.downloadManager.isPaused())
             binding.downloadBottomSheet.dlBottomSheet.onUpdateProgress(download)
-            binding.downloadBottomSheet.dlBottomSheet.onUpdateDownloadedPages(download)
         }
         val id = download.chapter.id ?: return
         val item = adapter.getItemByChapterId(id) ?: return

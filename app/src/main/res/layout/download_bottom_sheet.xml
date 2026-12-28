@@ -79,7 +79,7 @@
                 android:drawableTint="?actionBarTintColor"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="@string/extensions"
+                android:text="@string/download_queue"
                 android:textColor="?actionBarTintColor"
                 android:textSize="20sp"
                 tools:text="Title Text" />

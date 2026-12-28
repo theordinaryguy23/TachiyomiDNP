@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/download_retry_one"
+        android:title="@string/download_retry_one" />
     <item android:id="@+id/move_to_top"
         android:title="@string/move_to_top" />
 

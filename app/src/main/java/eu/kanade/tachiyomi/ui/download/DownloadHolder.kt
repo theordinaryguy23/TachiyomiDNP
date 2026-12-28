@@ -1,13 +1,13 @@
 package eu.kanade.tachiyomi.ui.download
 
-import android.animation.ValueAnimator
 import android.os.Build
 import android.view.View
 import androidx.appcompat.widget.PopupMenu
 import androidx.recyclerview.widget.ItemTouchHelper
 import eu.kanade.tachiyomi.R
-import eu.kanade.tachiyomi.data.download.DownloadJob
 import eu.kanade.tachiyomi.data.download.model.Download
+import eu.kanade.tachiyomi.data.download.model.DownloadFailure
+import eu.kanade.tachiyomi.data.download.model.DownloadPresentation
 import eu.kanade.tachiyomi.databinding.DownloadItemBinding
 import eu.kanade.tachiyomi.ui.base.holder.BaseFlexibleViewHolder
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil.Companion.preferredChapterName
@@ -26,11 +26,10 @@ class DownloadHolder(
     val adapter: DownloadAdapter,
 ) : BaseFlexibleViewHolder(view, adapter) {
     private val binding = DownloadItemBinding.bind(view)
-    private var waveAnimation: ValueAnimator? = null
 
     init {
         setDragHandleView(binding.reorder)
-        binding.downloadMenu.setOnClickListener { it.post { showPopupMenu(it) } }
+        binding.downloadMenu.setOnClickListener { showPopupMenu(it) }
     }
 
     private lateinit var download: Download
@@ -50,80 +49,75 @@ class DownloadHolder(
         // Update the manga title
         binding.title.text = download.manga.title
 
-        // Update the progress bar and the number of downloaded pages
-        val pages = download.pages
-        if (pages == null) {
-            binding.downloadProgress.isIndeterminate = true
-            binding.downloadProgress.setWavelength(0)
-            binding.downloadProgress.progress = 0
-            binding.downloadProgress.max = 1
-            binding.downloadProgressText.text = ""
-        } else {
-            binding.downloadProgress.max = pages.size * 100
-            notifyProgress(false)
-            setWave(DownloadJob.isRunning(binding.downloadProgress.context), false)
-            notifyDownloadedPages()
-        }
+        binding.downloadMenu.contentDescription =
+            view.context.getString(R.string.download_row_menu_description, binding.chapterTitle.text)
+        binding.downloadMenu.setVectorCompat(R.drawable.ic_more_vert_24dp, R.attr.colorOnBackground)
+        refreshProgress(false)
+    }
 
-        binding.downloadMenu.setVectorCompat(
-            R.drawable.ic_more_vert_24dp,
-            R.attr.colorOnBackground,
+    fun isBoundTo(candidate: Download): Boolean = ::download.isInitialized && download === candidate
+
+    /** Render domain progress without a blocking WorkManager database query. */
+    fun refreshProgress(animate: Boolean = true) {
+        if (!::download.isInitialized) return
+        val ctx = binding.root.context
+        val total = download.pages?.size ?: 0
+        val ready = download.downloadedImages
+        val queueRunning = adapter.downloadManager.isRunning
+        val phase = DownloadPresentation.phase(
+            download.status == Download.State.ERROR,
+            download.status == Download.State.DOWNLOADED,
+            download.status == Download.State.DOWNLOADING,
+            queueRunning,
+            ready,
+            total,
         )
-    }
+        val statusText = when (phase) {
+            DownloadPresentation.Phase.QUEUED -> ctx.getString(R.string.download_status_queued)
+            DownloadPresentation.Phase.PAUSED -> adapter.downloadManager.pauseReason?.let {
+                ctx.getString(R.string.download_status_paused_reason, ctx.getString(it.message))
+            } ?: ctx.getString(R.string.download_status_paused)
+            DownloadPresentation.Phase.PREPARING -> ctx.getString(R.string.download_status_preparing)
+            DownloadPresentation.Phase.TRANSFERRING -> ctx.getString(R.string.downloading)
+            DownloadPresentation.Phase.SAVING -> ctx.getString(R.string.download_status_saving)
+            DownloadPresentation.Phase.FAILED -> ctx.getString(
+                R.string.download_status_failed,
+                ctx.getString((download.failure ?: DownloadFailure.UNKNOWN).message),
+            )
+            DownloadPresentation.Phase.COMPLETE -> ctx.getString(R.string.download_complete)
+        }
 
-    /**
-     * Updates the progress bar of the download.
-     */
-    fun notifyProgress(animate: Boolean = true) {
-        val pages = download.pages ?: return
-        if (binding.downloadProgress.max == 1) {
-            binding.downloadProgress.max = pages.size * 100
+        if (binding.downloadStatus.text.toString() != statusText) binding.downloadStatus.text = statusText
+        val countText = if (total > 0) ctx.getString(R.string.download_validated_pages, ready, total) else ""
+        if (binding.downloadProgressText.text.toString() != countText) {
+            binding.downloadProgressText.text = countText
+            binding.downloadProgressText.contentDescription =
+                if (total > 0) ctx.getString(R.string.download_validated_pages_description, ready, total) else null
         }
-        if (binding.downloadProgress.isIndeterminate) {
-            binding.downloadProgress.isIndeterminate = false
-            setWave(DownloadJob.isRunning(binding.downloadProgress.context), animate)
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            binding.downloadProgress.setProgress(download.pageProgress, animate)
-        } else {
-            binding.downloadProgress.progress = download.pageProgress
-        }
-    }
 
-    fun setWave(
-        isRunning: Boolean,
-        animate: Boolean = true,
-    ) {
-        binding.downloadProgress.setWavelength(
-            if (!binding.downloadProgress.isIndeterminate) {
-                30.dpToPx
-            } else {
-                0
-            },
-        )
-        if (!animate) {
-            binding.downloadProgress.waveAmplitude = if (!isRunning) 0 else 2.dpToPx
-            return
+        val indeterminate = phase == DownloadPresentation.Phase.PREPARING ||
+            phase == DownloadPresentation.Phase.SAVING
+        val progressBar = binding.downloadProgress
+        if (progressBar.isIndeterminate != indeterminate) {
+            val oldVisibility = progressBar.visibility
+            progressBar.visibility = View.INVISIBLE
+            progressBar.isIndeterminate = indeterminate
+            progressBar.visibility = oldVisibility
         }
-        waveAnimation?.cancel()
-        waveAnimation = ValueAnimator.ofInt(0, 2.dpToPx)
-        waveAnimation?.addUpdateListener { valueAnimator ->
-            binding.downloadProgress.waveAmplitude = valueAnimator.animatedValue as Int
+        val transferring = phase == DownloadPresentation.Phase.TRANSFERRING
+        progressBar.setWavelength(if (transferring) 30.dpToPx else 0)
+        progressBar.waveAmplitude = if (transferring) 2.dpToPx else 0
+        if (progressBar.max != 100) progressBar.max = 100
+        if (!indeterminate) {
+            val progress = download.progress
+            if (progressBar.progress != progress) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    progressBar.setProgress(progress, animate && transferring)
+                } else {
+                    progressBar.progress = progress
+                }
+            }
         }
-        waveAnimation?.duration = 100
-        if (!isRunning) {
-            waveAnimation?.reverse()
-        } else {
-            waveAnimation?.start()
-        }
-    }
-
-    /**
-     * Updates the text field of the number of downloaded pages.
-     */
-    fun notifyDownloadedPages() {
-        val pages = download.pages ?: return
-        binding.downloadProgressText.text = "${download.downloadedImages}/${pages.size}"
     }
 
     override fun onActionStateChanged(
@@ -144,7 +138,8 @@ class DownloadHolder(
     }
 
     private fun showPopupMenu(view: View) {
-        adapter.getItem(flexibleAdapterPosition) ?: return
+        val item = adapter.getItem(flexibleAdapterPosition) as? DownloadItem ?: return
+        if (!isBoundTo(item.download)) return
 
         // Create a PopupMenu, giving it the clicked view for an anchor
         val popup = PopupMenu(view.context, view)
@@ -152,14 +147,20 @@ class DownloadHolder(
         // Inflate our menu resource into the PopupMenu's Menu
         popup.menuInflater.inflate(R.menu.download_single, popup.menu)
 
+        popup.menu.findItem(R.id.download_retry_one).isVisible =
+            item.download.status == Download.State.ERROR && adapter.downloadManager.isRunning
         popup.menu.findItem(R.id.move_to_top).isVisible = flexibleAdapterPosition != 0
         popup.menu.findItem(R.id.move_to_bottom).isVisible = flexibleAdapterPosition != adapter
             .itemCount - 1
 
         // Set a listener so we are notified if a menu item is clicked
         popup.setOnMenuItemClickListener { menuItem ->
-            adapter.downloadItemListener.onMenuItemClick(flexibleAdapterPosition, menuItem)
-            true
+            if ((adapter.getItem(flexibleAdapterPosition) as? DownloadItem)?.download !== item.download) {
+                false
+            } else {
+                adapter.downloadItemListener.onMenuItemClick(flexibleAdapterPosition, menuItem)
+                true
+            }
         }
 
         // Finally show the PopupMenu
