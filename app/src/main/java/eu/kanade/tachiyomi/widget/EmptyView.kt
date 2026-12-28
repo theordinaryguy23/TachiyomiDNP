@@ -4,12 +4,10 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import android.widget.RelativeLayout
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.core.view.isVisible
-import androidx.core.view.updateLayoutParams
 import com.google.android.material.button.MaterialButton
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.databinding.CommonViewEmptyBinding
@@ -61,19 +59,21 @@ class EmptyView
             if (!actions.isNullOrEmpty()) {
                 actions.forEach {
                     val button =
-                        (inflate(context, R.layout.material_text_button, null) as MaterialButton)
+                        (LayoutInflater.from(context).inflate(
+                            R.layout.material_text_button, binding.actionsContainer, false,
+                        ) as MaterialButton)
                             .apply {
                                 setText(it.resId)
                                 setOnClickListener(it.listener)
+                                val touchTarget = kotlin.math.ceil(48 * resources.displayMetrics.density).toInt()
+                                minHeight = touchTarget
+                                minWidth = touchTarget
+                                setSingleLine(false)
+                                if (context.resources.configuration.screenHeightDp < 600) {
+                                    textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+                                }
                             }
                     binding.actionsContainer.addView(button)
-                    if (context.resources.configuration.screenHeightDp < 600) {
-                        button.textAlignment = View.TEXT_ALIGNMENT_TEXT_START
-                        button.updateLayoutParams<MarginLayoutParams> {
-                            width = ViewGroup.LayoutParams.WRAP_CONTENT
-                            height = ViewGroup.LayoutParams.WRAP_CONTENT
-                        }
-                    }
                 }
             }
 

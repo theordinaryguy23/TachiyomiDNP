@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.setting.search
 
+import android.content.Context
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.Menu
@@ -7,6 +8,7 @@ import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
 import androidx.appcompat.widget.SearchView
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.databinding.SettingsSearchControllerBinding
@@ -16,22 +18,23 @@ import eu.kanade.tachiyomi.ui.setting.SettingsController
 import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.liftAppbarWith
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
-import uy.kohesive.injekt.api.get
+import eu.kanade.tachiyomi.widget.EmptyView
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import timber.log.Timber
 
-/**
- * This controller shows and manages the different search result in settings search.
- * [SettingsSearchAdapter.OnTitleClickListener] called when preference is clicked in settings search
- */
+/** Settings search with distinct indexing, prompt, results, empty and recoverable error states. */
 class SettingsSearchController :
     BaseController<SettingsSearchControllerBinding>(),
     SearchControllerInterface,
     SettingsSearchAdapter.OnTitleClickListener {
-    /**
-     * Adapter containing search results grouped by lang.
-     */
     private var adapter: SettingsSearchAdapter? = null
     private var searchView: SearchView? = null
-    var query: String = ""
+    private var indexJob: Job? = null
+    private val state = SettingsSearchState<SettingsSearchHelper.SettingsSearchResult> { item, query ->
+        item.matches(query)
+    }
 
     init {
         setHasOptionsMenu(true)
@@ -39,47 +42,38 @@ class SettingsSearchController :
 
     override fun createBinding(inflater: LayoutInflater) = SettingsSearchControllerBinding.inflate(inflater)
 
-    override fun getTitle(): String = query
+    override fun getTitle(): String = state.query
 
-    /**
-     * Adds items to the options menu.
-     *
-     * @param menu menu containing options.
-     * @param inflater used to load the menu xml.
-     */
     override fun onCreateOptionsMenu(
         menu: Menu,
         inflater: MenuInflater,
     ) {
-        // Inflate menu.
         inflater.inflate(R.menu.settings_main, menu)
 
         val searchItem = activityBinding?.searchToolbar?.searchItem
         searchView = activityBinding?.searchToolbar?.searchView
-
         activityBinding?.searchToolbar?.setQueryHint(applicationContext?.getString(R.string.search_settings), false)
 
+        // Expanding an action view can clear its text. Preserve our query before listening.
+        searchView?.setOnQueryTextListener(null)
         searchItem?.expandActionView()
-        setItems(getResultSet())
-
+        searchView?.setQuery(state.query, false)
         searchView?.setOnQueryTextListener(
             object : SearchView.OnQueryTextListener {
                 override fun onQueryTextSubmit(query: String?): Boolean {
-                    setItems(getResultSet(query))
+                    state.updateQuery(query)
+                    render()
                     return false
                 }
 
                 override fun onQueryTextChange(newText: String?): Boolean {
-                    if (!newText.isNullOrBlank()) {
-                        query = newText
-                    }
-                    setItems(getResultSet(newText))
-                    return false
+                    state.updateQuery(newText)
+                    render()
+                    return true
                 }
             },
         )
-
-        searchView?.setQuery(query, true)
+        render()
     }
 
     override fun onActionViewCollapse(item: MenuItem?) {
@@ -88,70 +82,79 @@ class SettingsSearchController :
 
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
-
         adapter = SettingsSearchAdapter(this)
-
         liftAppbarWith(binding.recycler, true)
-        // Create recycler and set adapter.
         binding.recycler.layoutManager = LinearLayoutManager(view.context)
         binding.recycler.adapter = adapter
-
-        // load all search results
-        SettingsSearchHelper.initPreferenceSearchResultCollection(view.context)
+        loadIndex(view.context)
     }
 
     override fun onDestroyView(view: View) {
+        indexJob?.cancel()
+        indexJob = null
+        searchView = null
+        binding.recycler.adapter = null
         adapter = null
         super.onDestroyView(view)
     }
 
-    override fun onSaveViewState(
-        view: View,
-        outState: Bundle,
-    ) {
+    override fun onSaveViewState(view: View, outState: Bundle) {
         super.onSaveViewState(view, outState)
-        adapter?.onSaveInstanceState(outState)
+        outState.putString(KEY_QUERY, state.query)
     }
 
-    override fun onRestoreViewState(
-        view: View,
-        savedViewState: Bundle,
-    ) {
+    override fun onRestoreViewState(view: View, savedViewState: Bundle) {
         super.onRestoreViewState(view, savedViewState)
-        adapter?.onRestoreInstanceState(savedViewState)
-    }
-
-    /**
-     * returns a list of `SettingsSearchItem` to be shown as search results
-     * Future update: should we add a minimum length to the query before displaying results? Consider other languages.
-     */
-    fun getResultSet(query: String? = null): List<SettingsSearchItem> {
-        if (!query.isNullOrBlank()) {
-            return SettingsSearchHelper
-                .getFilteredResults(query)
-                .map { SettingsSearchItem(it, null, query) }
+        if (savedViewState.containsKey(KEY_QUERY)) {
+            state.updateQuery(savedViewState.getString(KEY_QUERY))
         }
-
-        return mutableListOf()
+        render()
     }
 
-    /**
-     * Add search result to adapter.
-     *
-     * @param searchResult result of search.
-     */
-    fun setItems(searchResult: List<SettingsSearchItem>) {
-        adapter?.updateDataSet(searchResult)
+    private fun loadIndex(context: Context) {
+        indexJob?.cancel()
+        state.startLoading()
+        render()
+        indexJob = viewScope.launch {
+            try {
+                state.finishLoading(SettingsSearchHelper.loadPreferenceSearchResults(context))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.w(e, "Could not index settings for search")
+                state.failLoading()
+            }
+            render()
+        }
     }
 
-    /**
-     * Opens a catalogue with the given search.
-     */
+    private fun render() {
+        val adapter = adapter ?: return
+        val snapshot = state.snapshot()
+        binding.progress.isVisible = snapshot.status == SettingsSearchState.Status.LOADING
+        binding.recycler.isVisible = snapshot.status == SettingsSearchState.Status.RESULTS
+        // Passing the normalized query to each row also refreshes the highlighted text.
+        adapter.updateDataSet(snapshot.results.map { SettingsSearchItem(it, snapshot.normalizedQuery) }, false)
+        when (snapshot.status) {
+            SettingsSearchState.Status.LOADING,
+            SettingsSearchState.Status.RESULTS,
+            -> binding.emptyView.hide()
+            SettingsSearchState.Status.PROMPT -> binding.emptyView.show(R.drawable.ic_search_24dp, R.string.setting_search_prompt)
+            SettingsSearchState.Status.EMPTY -> binding.emptyView.show(R.drawable.ic_search_off_24dp, R.string.no_results_found)
+            SettingsSearchState.Status.ERROR ->
+                binding.emptyView.show(
+                    R.drawable.ic_info_outline_24dp,
+                    R.string.setting_search_load_error,
+                    listOf(EmptyView.Action(R.string.retry) { loadIndex(binding.root.context) }),
+                )
+        }
+    }
+
     override fun onTitleClick(ctrl: SettingsController) {
-        searchView?.query.let {
-            query = it.toString()
-        }
-
         router.pushController(ctrl.withFadeTransaction())
+    }
+
+    private companion object {
+        const val KEY_QUERY = "settings_search_query"
     }
 }
