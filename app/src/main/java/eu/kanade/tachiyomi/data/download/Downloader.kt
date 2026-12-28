@@ -17,6 +17,8 @@ import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.download.model.DownloadQueue
+import eu.kanade.tachiyomi.data.download.model.DownloadFailure
+import eu.kanade.tachiyomi.network.interceptor.CloudflareVerificationRequiredException
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.network.HttpException
@@ -97,6 +99,7 @@ class Downloader(
     /**
      * Downloader subscription.
      */
+    @Volatile
     private var subscription: Subscription? = null
 
     /**
@@ -116,6 +119,15 @@ class Downloader(
     @Volatile
     var isPaused: Boolean = false
 
+    @Volatile
+    var pauseReason: PauseReason? = null
+        private set
+
+    enum class PauseReason(val message: Int) {
+        OFFLINE(R.string.no_network_connection),
+        WIFI_REQUIRED(R.string.no_wifi_connection),
+    }
+
     init {
         launchNow {
             val chapters = async { store.restore() }
@@ -130,14 +142,19 @@ class Downloader(
      *
      * @return true if the downloader is started, false otherwise.
      */
-    fun start(): Boolean {
-        if (subscription != null || queue.isEmpty()) {
-            return false
+    fun start(retryFailed: Boolean = true): Boolean {
+        if (subscription != null || queue.isEmpty()) return false
+        val pending = queue.filter {
+            it.status != Download.State.DOWNLOADED &&
+                (retryFailed || it.status != Download.State.ERROR)
         }
+        if (pending.isEmpty()) return false
         initializeSubscription()
-
-        val pending = queue.filter { it.status != Download.State.DOWNLOADED }
-        pending.forEach { if (it.status != Download.State.QUEUE) it.status = Download.State.QUEUE }
+        pauseReason = null
+        pending.forEach {
+            it.clearFailure()
+            if (it.status != Download.State.QUEUE) it.status = Download.State.QUEUE
+        }
 
         isPaused = false
 
@@ -145,17 +162,31 @@ class Downloader(
         return pending.isNotEmpty()
     }
 
+    /** Retry only the selected failed chapter while other sources are running. */
+    fun retryFailed(download: Download): Boolean {
+        if (!isRunning || download !in queue || download.status != Download.State.ERROR) return false
+        download.clearFailure()
+        download.status = Download.State.QUEUE
+        downloadsRelay.call(listOf(download))
+        return true
+    }
+
     /**
      * Stops the downloader.
      */
-    fun stop(reason: String? = null) {
+    fun stop(reason: String? = null, pausedFor: PauseReason? = null) {
+        pauseReason = pausedFor
         destroySubscription()
         queue
             .filter { it.status == Download.State.DOWNLOADING }
-            .forEach { it.status = Download.State.ERROR }
+            .forEach {
+                if (pausedFor != null) it.status = Download.State.QUEUE
+                else it.markFailed(DownloadFailure.INTERRUPTED)
+            }
 
         if (reason != null) {
             notifier.onWarning(reason)
+            DownloadJob.callListeners(false)
             return
         }
 
@@ -173,6 +204,7 @@ class Downloader(
      * Pauses the downloader
      */
     fun pause() {
+        pauseReason = null
         destroySubscription()
         queue
             .filter { it.status == Download.State.DOWNLOADING }
@@ -243,7 +275,7 @@ class Downloader(
                         }
                     },
                     5,
-                ).onBackpressureLatest()
+                ).onBackpressureBuffer() // Never drop a chapter completion needed to clear the queue.
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(
                     {
@@ -251,7 +283,7 @@ class Downloader(
                     },
                     { error ->
                         Timber.e(error)
-                        notifier.onError(error.message)
+                        notifier.onError(context.getString(DownloadFailure.classify(error, DownloadFailure.UNKNOWN).message))
                         stop()
                     },
                 )
@@ -339,46 +371,49 @@ class Downloader(
      * @param download the chapter to be downloaded.
      */
     private suspend fun downloadChapter(download: Download) {
-        val mangaDir = provider.getMangaDir(download.manga, download.source)
-
-        val availSpace = DiskUtil.getAvailableStorageSpace(mangaDir)
+        currentCoroutineContext().ensureActive()
         val chapName = download.chapter.preferredChapterName(context, download.manga, preferences)
-        if (availSpace != -1L && availSpace < MIN_DISK_SPACE) {
-            download.status = Download.State.ERROR
-            notifier.onError(context.getString(R.string.couldnt_download_low_space), chapName)
-            return
+        download.clearFailure()
+        // Resume from verified physical files, not stale in-memory READY markers.
+        download.pages?.forEach {
+            it.status = Page.State.QUEUE
+            it.progress = 0
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            !Environment.isExternalStorageManager()
-        ) {
-            val intent =
-                Intent(
+        download.status = Download.State.DOWNLOADING
+        var fallback = DownloadFailure.INVALID_LOCATION
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                !Environment.isExternalStorageManager()
+            ) {
+                val intent = Intent(
                     Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                     "package:${context.packageName}".toUri(),
                 )
-
-            download.status = Download.State.ERROR
-            notifier.onError(
-                context.getString(R.string.external_storage_download_notice),
-                chapName,
-                download.manga.title,
-                intent,
-            )
-            return
-        }
-        val chapterDirname = provider.getChapterDirName(download.chapter)
-        try {
+                download.markFailed(DownloadFailure.STORAGE_PERMISSION)
+                notifier.onError(context.getString(DownloadFailure.STORAGE_PERMISSION.message), chapName, download.manga.title, intent)
+                return
+            }
+            val mangaDir = provider.getMangaDir(download.manga, download.source)
+            val availSpace = DiskUtil.getAvailableStorageSpace(mangaDir)
+            if (availSpace != -1L && availSpace < MIN_DISK_SPACE) {
+                download.markFailed(DownloadFailure.LOW_SPACE)
+                notifier.onError(context.getString(DownloadFailure.LOW_SPACE.message), chapName)
+                return
+            }
+            val chapterDirname = provider.getChapterDirName(download.chapter)
             val tmpDir = mangaDir.createDirectory(chapterDirname + TMP_DIR_SUFFIX)
                 ?: throw IOException("Could not create chapter staging directory")
             if (!tmpDir.isDirectory || !tmpDir.exists()) throw IOException("Could not open chapter staging directory")
             // If the page list already exists, start from the file
+            fallback = DownloadFailure.MISSING_PAGES
             val pageList =
                 download.pages ?: run {
                     // Otherwise, pull page list from network and add them to download object
                     val pages = download.source.getPageList(download.chapter)
 
                     if (pages.isEmpty()) {
-                        throw Exception(context.getString(R.string.no_pages_found))
+                        fallback = DownloadFailure.NO_PAGES
+                        throw IOException("No chapter pages")
                     }
                     // Don't trust index from source
                     val reIndexedPages =
@@ -395,6 +430,7 @@ class Downloader(
                 }
 
             // Delete all temporary (unfinished) files
+            fallback = DownloadFailure.SAVE_FAILED
             tmpDir
                 .listFiles()
                 ?.filter { it.name.orEmpty().endsWith(".tmp") }
@@ -405,8 +441,6 @@ class Downloader(
                 it.status = Page.State.QUEUE
                 it.progress = 0
             }
-            download.status = Download.State.DOWNLOADING
-
             // Get all the URLs to the source images, fetch pages if necessary
             pageList.filter { it.imageUrl.isNullOrEmpty() }.forEach { page ->
                 page.status = Page.State.LOAD_PAGE
@@ -414,6 +448,8 @@ class Downloader(
                     page.imageUrl = download.source.getImageUrl(page)
                 } catch (e: Throwable) {
                     if (e is CancellationException) throw e
+                    currentCoroutineContext().ensureActive()
+                    download.recordFailure(DownloadFailure.classify(e, DownloadFailure.MISSING_PAGES))
                     page.status = Page.State.ERROR
                 }
             }
@@ -434,13 +470,19 @@ class Downloader(
 
             // Do after download completes
             currentCoroutineContext().ensureActive()
+            if (download.downloadedImages != pageList.size) {
+                fallback = DownloadFailure.MISSING_PAGES
+                throw IOException("Chapter still has missing pages")
+            }
+            fallback = DownloadFailure.SAVE_FAILED
             ensureSuccessfulDownload(download, mangaDir, tmpDir, chapterDirname)
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
-            // If the page list threw, it will resume here
-            Timber.e(error)
-            download.status = Download.State.ERROR
-            notifier.onError(error.message, chapName, download.manga.title)
+            currentCoroutineContext().ensureActive()
+            download.markFailed(DownloadFailure.classify(error, fallback))
+            val failure = download.failure ?: DownloadFailure.UNKNOWN
+            Timber.w("Chapter download failed: %s (%s)", failure.name, error.javaClass.simpleName)
+            notifier.onError(context.getString(failure.message), chapName, download.manga.title)
         }
     }
 
@@ -459,7 +501,7 @@ class Downloader(
     ) {
         val digitCount = (download.pages?.size ?: 0).toString().length.coerceAtLeast(3)
         val filename = String.format(Locale.ROOT, "%0${digitCount}d", page.number)
-        val chapName = download.chapter.preferredChapterName(context, download.manga, preferences)
+        var fallback = DownloadFailure.SAVE_FAILED
         try {
             currentCoroutineContext().ensureActive()
             // Recheck physical files, including resumed files. Unknown/empty or corrupt pages are
@@ -487,7 +529,10 @@ class Downloader(
                 }
                 else -> {
                     existing.forEach { deleteStagedFile(it) }
-                    val url = page.imageUrl ?: throw IOException("Image URL unavailable")
+                    val url = page.imageUrl ?: run {
+                        fallback = DownloadFailure.MISSING_PAGES
+                        throw IOException("Image URL unavailable")
+                    }
                     if (chapterCache.isImageInCache(url)) {
                         val cacheFile = chapterCache.getImageFile(url)
                         if (cacheFile.isFile && cacheFile.length() > 0 &&
@@ -496,14 +541,17 @@ class Downloader(
                             moveImageFromCache(cacheFile, tmpDir, filename)
                         } else {
                             // A broken cache entry cannot satisfy an offline download.
+                            fallback = DownloadFailure.MISSING_PAGES
                             downloadImage(page, download.source, tmpDir, filename)
                         }
                     } else {
+                        fallback = DownloadFailure.MISSING_PAGES
                         downloadImage(page, download.source, tmpDir, filename)
                     }
                 }
             }
 
+            fallback = DownloadFailure.SAVE_FAILED
             currentCoroutineContext().ensureActive()
             val readyFile = if (!file.name.orEmpty().contains("__")) {
                 splitTallImageIfNeeded(file, tmpDir) ?: file
@@ -515,9 +563,12 @@ class Downloader(
             page.status = Page.State.READY
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
+            currentCoroutineContext().ensureActive()
+            val reason = DownloadFailure.classify(e, fallback)
+            Timber.w("Page download failed: %s (%s)", reason.name, e.javaClass.simpleName)
+            download.recordFailure(reason)
             page.progress = 0
             page.status = Page.State.ERROR
-            notifier.onError(e.message, chapName, download.manga.title)
         }
     }
 
@@ -566,10 +617,10 @@ class Downloader(
         val file = tmpDir.createFile(tmpName) ?: throw IOException("Could not create page staging file")
         try {
             source.getImage(page).use { response ->
-                if (!response.isSuccessful) throw HttpException(response.code)
                 if (response.header("cf-mitigated").equals("challenge", ignoreCase = true)) {
-                    throw IOException("Source requires verification before downloading")
+                    throw CloudflareVerificationRequiredException("Source requires verification before downloading")
                 }
+                if (!response.isSuccessful) throw HttpException(response.code)
                 val body = response.body ?: throw IOException("Empty response body")
                 val size = body.contentLength()
                 body.source().saveTo(file.openOutputStream())
