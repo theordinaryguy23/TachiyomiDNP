@@ -5,6 +5,7 @@ import com.pushtorefresh.storio.sqlite.queries.Query
 import eu.kanade.tachiyomi.data.database.DbProvider
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.database.models.Track
+import eu.kanade.tachiyomi.data.database.tables.MangaTable
 import eu.kanade.tachiyomi.data.database.tables.TrackTable
 import eu.kanade.tachiyomi.data.track.TrackService
 
@@ -21,6 +22,23 @@ interface TrackQueries : DbProvider {
                     .table(TrackTable.TABLE)
                     .where("${TrackTable.COL_MANGA_ID} = ?")
                     .whereArgs(mangaId)
+                    .build(),
+            ).prepare()
+
+    /** One snapshot for library filters/grouping instead of a database query for every title. */
+    fun getLibraryTracks() =
+        db
+            .get()
+            .listOfObjects(Track::class.java)
+            .withQuery(
+                Query
+                    .builder()
+                    .table(TrackTable.TABLE)
+                    .where(
+                        "${TrackTable.COL_MANGA_ID} IN (" +
+                            "SELECT ${MangaTable.COL_ID} FROM ${MangaTable.TABLE} WHERE ${MangaTable.COL_FAVORITE} = 1)",
+                    )
+                    .orderBy("${TrackTable.COL_MANGA_ID}, ${TrackTable.COL_SYNC_ID}")
                     .build(),
             ).prepare()
 
