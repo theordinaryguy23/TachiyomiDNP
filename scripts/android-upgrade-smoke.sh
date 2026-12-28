@@ -77,11 +77,31 @@ launch() {
 }
 
 install "$baseline"
-verify_version 125
+verify_version 126
 launch baseline
 adb shell am force-stop "$package"
 if [[ "$mode" == debug ]]; then
-    adb shell "run-as $package sh -c 'mkdir -p files && echo tachi-v197-upgrade-check > files/ci-upgrade-sentinel'"
+    adb shell "run-as $package sh -c 'mkdir -p files && echo tachi-v198-upgrade-check > files/ci-upgrade-sentinel'"
+    # Only the disposable debuggable CI app is seeded; release app data remains inaccessible.
+    # Preserve a WAL snapshot if present and let SQLite checkpoint it before installing the fixture.
+    snapshot_db() {
+        local target="$1"
+        adb exec-out run-as "$package" cat databases/tachiyomi.db >"$target"
+        [[ -s "$target" ]]
+        if adb shell run-as "$package" test -s databases/tachiyomi.db-wal; then
+            adb exec-out run-as "$package" cat databases/tachiyomi.db-wal >"$target-wal"
+        fi
+    }
+    snapshot_db "$logs/baseline-fixture.db"
+    python3 "$repo/scripts/upgrade-library-fixture.py" seed "$logs/baseline-fixture.db" | tee "$logs/fixture-before.log"
+    adb push "$logs/baseline-fixture.db" /data/local/tmp/tachi-qa198-fixture.db
+    adb shell chmod 644 /data/local/tmp/tachi-qa198-fixture.db
+    adb shell "run-as $package sh -c 'rm -f databases/tachiyomi.db-wal databases/tachiyomi.db-shm && cat /data/local/tmp/tachi-qa198-fixture.db > databases/tachiyomi.db'"
+    adb shell rm /data/local/tmp/tachi-qa198-fixture.db
+    launch baseline-fixture
+    adb shell am force-stop "$package"
+    snapshot_db "$logs/baseline-readback.db"
+    python3 "$repo/scripts/upgrade-library-fixture.py" verify "$logs/baseline-readback.db" | tee "$logs/fixture-baseline.log"
 fi
 
 # No uninstall, clear-data, or downgrade flag: this must be an in-place upgrade.
@@ -90,6 +110,9 @@ verify_version "$candidate_code"
 launch candidate
 if [[ "$mode" == debug ]]; then
     sentinel="$(adb shell run-as "$package" cat files/ci-upgrade-sentinel | tr -d '\r')"
-    [[ "$sentinel" == 'tachi-v197-upgrade-check' ]] || { echo 'Private data sentinel missing' >&2; exit 1; }
+    [[ "$sentinel" == 'tachi-v198-upgrade-check' ]] || { echo 'Private data sentinel missing' >&2; exit 1; }
+    adb shell am force-stop "$package"
+    snapshot_db "$logs/candidate-readback.db"
+    python3 "$repo/scripts/upgrade-library-fixture.py" verify "$logs/candidate-readback.db" | tee "$logs/fixture-after.log"
 fi
 printf 'PASS: %s baseline and candidate launched after in-place Android 35 upgrade.\n' "$mode"
