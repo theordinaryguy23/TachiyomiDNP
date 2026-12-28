@@ -75,8 +75,13 @@ def main():
     settings = wait_for(lambda root: find(root, "settings_item"), "overflow-settings", args.output)
     tap(find(settings, "settings_item")[0])
 
-    search = wait_for(lambda root: find(root, "action_search"), "settings-menu", args.output)
-    tap(find(search, "action_search")[0])
+    # On the actual 320x640 emulator Settings presents a large search card,
+    # not a visible action_search menu item. Support both genuine UI modes.
+    def search_entry(root):
+        return find(root, "card_title", "Search settings") or find(root, "action_search")
+
+    search = wait_for(search_entry, "settings-menu", args.output)
+    tap(search_entry(search)[0])
 
     prompt = wait_for(
         lambda root: find(root, "search_src_text")
@@ -101,14 +106,14 @@ def main():
         args.output,
     )
     tap(find(prompt, "search_src_text")[0])
-    adb("shell", "input", "text", "backup")
+    adb("shell", "input", "text", "Create%sbackup")
 
     results = wait_for(
-        lambda root: find(root, "title_wrapper") and find(root, "search_result_pref_title"),
+        lambda root: find(root, "title_wrapper") and find(root, "search_result_pref_title", "Create backup"),
         "matching-preferences",
         args.output,
     )
-    tap(find(results, "title_wrapper")[0])
+    tap(find(results, "search_result_pref_title", "Create backup")[0])
     wait_for(
         lambda root: not find(root, "title_wrapper") and not find(root, "search_src_text")
         and find(root, text="Backup and restore"),
