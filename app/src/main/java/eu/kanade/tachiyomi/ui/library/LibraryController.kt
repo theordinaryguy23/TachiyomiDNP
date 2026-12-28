@@ -100,6 +100,7 @@ import eu.kanade.tachiyomi.util.system.getResourceDrawable
 import eu.kanade.tachiyomi.util.system.ignoredSystemInsets
 import eu.kanade.tachiyomi.util.system.isImeVisible
 import eu.kanade.tachiyomi.util.system.launchUI
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.system.openInBrowser
@@ -127,6 +128,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.Locale
@@ -200,6 +202,7 @@ open class LibraryController(
     private var observeLater: Boolean = false
     var searchItem = SearchGlobalItem()
     private var performFilterJob: Job? = null
+    private var pendingLibraryUpdate: (() -> Unit)? = null
 
     var snack: Snackbar? = null
     var displaySheet: TabbedLibraryDisplaySheet? = null
@@ -1153,6 +1156,9 @@ open class LibraryController(
         }
         displaySheet?.dismiss()
         displaySheet = null
+        performFilterJob?.cancel()
+        performFilterJob = null
+        pendingLibraryUpdate = null
         mAdapter = null
         saveStaggeredState()
 
@@ -1172,10 +1178,17 @@ open class LibraryController(
         }
         view ?: return
         destroyActionModeIfNeeded()
-        if (mangaMap.isNotEmpty()) {
-            if (!binding.progress.isVisible) {
-                (activity as? MainActivity)?.showNotificationPermissionPrompt()
-            }
+        if (mangaMap.isNotEmpty() && !binding.progress.isVisible) {
+            (activity as? MainActivity)?.showNotificationPermissionPrompt()
+        }
+        adapter.setItems(mangaMap)
+        // Follow the most recent dataset even if the user changes the query during filtering.
+        pendingLibraryUpdate = { finishLibraryUpdate(freshStart) }
+        requestLibraryFilter(debounce = false)
+    }
+
+    private fun updateLibraryEmptyState() {
+        if (adapter.hasLibraryItems || (!isSubClass && query.isNotBlank())) {
             binding.emptyView.hide()
         } else {
             binding.emptyView.show(
@@ -1196,7 +1209,36 @@ open class LibraryController(
                 },
             )
         }
-        adapter.setItems(mangaMap)
+    }
+
+    private fun requestLibraryFilter(debounce: Boolean) {
+        val target = mAdapter ?: return
+        performFilterJob?.cancel()
+        performFilterJob = null
+        val request = target.newFilterRequest(query)
+        fun publish(matches: List<LibraryItem>) {
+            if (mAdapter !== target || view == null) return
+            if (!target.publishFilter(request, matches)) return
+            updateLibraryEmptyState()
+            val callback = pendingLibraryUpdate
+            pendingLibraryUpdate = null
+            callback?.invoke()
+        }
+
+        if (request.query.isEmpty()) {
+            // No CPU search: immediately restore the new or unfiltered category data.
+            publish(request.items)
+        } else {
+            target.isLongPressDragEnabled = false
+            performFilterJob = viewScope.launchUI {
+                if (debounce) delay(100)
+                val matches = withContext(Dispatchers.Default) { target.evaluateFilter(request) }
+                publish(matches)
+            }
+        }
+    }
+
+    private fun finishLibraryUpdate(freshStart: Boolean) {
         if (binding.libraryGridRecycler.recycler.translationX != 0f) {
             val time =
                 binding.root.resources
@@ -1528,12 +1570,8 @@ open class LibraryController(
         } else if (this.query.isBlank() && adapter.scrollableHeaders.isNotEmpty()) {
             adapter.removeAllScrollableHeaders()
         }
-        adapter.setFilter(query)
-        performFilterJob?.cancel()
-        if (presenter.allLibraryItems.isEmpty()) return true
-        performFilterJob = viewScope.launchUI {
-            adapter.performFilterAsync()
-        }
+        updateLibraryEmptyState()
+        requestLibraryFilter(debounce = true)
         return true
     }
 
@@ -1629,7 +1667,7 @@ open class LibraryController(
     }
 
     override fun canDrag(): Boolean {
-        val filterOff = !hasActiveFilters && presenter.groupType == BY_DEFAULT
+        val filterOff = query.isBlank() && !hasActiveFilters && presenter.groupType == BY_DEFAULT
         return filterOff && adapter.mode != SelectableAdapter.Mode.MULTI
     }
 
