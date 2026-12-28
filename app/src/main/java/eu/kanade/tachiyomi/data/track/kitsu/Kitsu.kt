@@ -39,7 +39,7 @@ class Kitsu(
 
     private val interceptor by lazy { KitsuInterceptor(this) }
 
-    private val api by lazy { KitsuApi(client, interceptor) }
+    private val api by lazy { KitsuApi(networkService.secureClient, interceptor) }
 
     override fun getLogo() = R.drawable.ic_tracker_kitsu
 

@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
-    <cache-path name="cache_files" path="."/>
-    <external-path name="ext_files" path="." />
-    <external-cache-path name="ext_cache_files" path="."/>
-    <!--suppress AndroidElementNotAllowed -->
-    <root-path name="ext_storage" path="/storage/"/>
+    <!-- Only files deliberately prepared for sharing or installing an update. -->
+    <cache-path name="shared_image" path="shared_image/" />
+    <cache-path name="shared_logs" path="shared_logs/" />
+    <cache-path name="app_updates" path="app_updates/" />
+    <external-files-path name="extension_downloads" path="Download/" />
+    <external-path name="saved_images" path="Pictures/TachiyomiDNP/" />
 </paths>

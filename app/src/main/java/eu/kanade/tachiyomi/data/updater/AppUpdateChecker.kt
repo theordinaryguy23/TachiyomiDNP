@@ -34,7 +34,7 @@ class AppUpdateChecker {
             val result =
                 with(json) {
                     if (preferences.checkForBetas().get()) {
-                        networkService.client
+                        networkService.secureClient
                             .newCall(GET("https://api.github.com/repos/$GITHUB_REPO/releases"))
                             .awaitSuccess()
                             .parseAs<List<GithubRelease>>()
@@ -60,7 +60,7 @@ class AppUpdateChecker {
                                 }
                             }
                     } else {
-                        networkService.client
+                        networkService.secureClient
                             .newCall(GET("https://api.github.com/repos/$GITHUB_REPO/releases/latest"))
                             .awaitSuccess()
                             .parseAs<GithubRelease>()

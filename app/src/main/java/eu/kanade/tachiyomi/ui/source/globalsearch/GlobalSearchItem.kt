@@ -6,6 +6,7 @@ import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.davidea.flexibleadapter.items.AbstractFlexibleItem
 import eu.davidea.flexibleadapter.items.IFlexible
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.network.SourceSearchFailure
 import eu.kanade.tachiyomi.source.CatalogueSource
 
 /**
@@ -20,6 +21,8 @@ class GlobalSearchItem(
     val results: List<GlobalSearchMangaItem>?,
     val highlighted: Boolean = false,
 ) : AbstractFlexibleItem<GlobalSearchHolder>() {
+    internal var error: SourceSearchFailure? = null
+
     /**
      * Set view.
      *

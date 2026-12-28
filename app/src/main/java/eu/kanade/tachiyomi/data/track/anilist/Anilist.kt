@@ -39,7 +39,7 @@ class Anilist(
 
     private val interceptor by lazy { AnilistInterceptor(this, getPassword()) }
 
-    private val api by lazy { AnilistApi(client, interceptor) }
+    private val api by lazy { AnilistApi(networkService.secureClient, interceptor) }
 
     override val supportsReadingDates: Boolean = true
 

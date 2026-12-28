@@ -852,7 +852,14 @@
     <string name="google_drive_sync_now_summary">Upload current library, history, extensions, and repository URLs to Google Drive now.</string>
     <string name="google_drive_restore_now">Restore from Cloud</string>
     <string name="google_drive_restore_now_summary">Download and restore the latest backup from Google Drive.</string>
-    <string name="google_drive_sync_success">Google Drive sync completed successfully</string>
+    <string name="google_drive_sync_success">Verified full backup saved to Google Drive</string>
+    <string name="google_drive_backup_status">Cloud backup status</string>
+    <string name="google_drive_backup_never">No successful cloud upload recorded on this device</string>
+    <string name="google_drive_backup_queued">Cloud backup queued; it will run when connected</string>
+    <string name="google_drive_backup_retry">Cloud backup failed. Will retry; older snapshots are preserved.</string>
+    <string name="google_drive_backup_error">Cloud backup failed. Older snapshots are preserved.</string>
+    <string name="google_drive_restore_queued">Cloud restore queued; check notifications for its result.</string>
+    <string name="google_drive_auto_sync_interval">Automatically create a full cloud snapshot at your backup interval (daily if local backups are off). Previous cloud snapshots are retained.</string>
     <string name="google_drive_sync_failed">Google Drive sync failed: %1$s</string>
     <string name="google_drive_restore_started">Starting Google Drive restore...</string>
     <string name="google_drive_uploading">Uploading backup to Google Drive…</string>
@@ -1241,6 +1248,14 @@
     <string name="wifi">Wi-Fi</string>
 
     <!-- History Sync -->
+    <string name="legacy_sync_recovery">Legacy cloud data recovery</string>
+    <string name="legacy_sync_recovery_description">Import data from the old history sync service. Automatic Firestore sync is retired. Your Google Drive backups are separate.</string>
+    <string name="legacy_sync_recovery_import">Recover old cloud records</string>
+    <string name="legacy_sync_recovery_confirm">This reads your old cloud records and adds missing favorites, categories and reading history to your current library. Existing local data and remote records are preserved. Some legacy records may lack enough information to restore safely.</string>
+    <string name="legacy_sync_recovery_queued">Legacy recovery queued. Check notifications for its result.</string>
+    <string name="legacy_sync_recovery_importing">Recovering cloud records…</string>
+    <string name="legacy_sync_recovery_result">Imported %1$d records; %2$d could not be recovered. Remote data is unchanged.</string>
+    <string name="legacy_sync_recovery_error">Recovery failed. Remote records remain unchanged.</string>
     <string name="pref_sync_title">History sync</string>
     <string name="pref_sync_account">Account</string>
     <string name="pref_sync_account_none">Not signed in</string>

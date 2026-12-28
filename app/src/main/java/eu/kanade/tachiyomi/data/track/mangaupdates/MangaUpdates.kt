@@ -30,7 +30,7 @@ class MangaUpdates(
 
     private val interceptor by lazy { MangaUpdatesInterceptor(this) }
 
-    private val api by lazy { MangaUpdatesApi(interceptor, client) }
+    private val api by lazy { MangaUpdatesApi(interceptor, networkService.secureClient) }
 
     @StringRes
     override fun nameRes(): Int = R.string.manga_updates

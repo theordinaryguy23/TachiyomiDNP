@@ -26,7 +26,7 @@ Thank you for your interest in contributing! This document outlines how to contr
 ### Pull Request Process
 1. Update the README.md with details of changes if applicable
 2. Update the CHANGELOG.md with your changes under `[Unreleased]`
-3. Ensure your code builds without errors (`./gradlew assembleDebug`)
+3. Ensure your code builds without errors (`./gradlew :app:assembleStandardDebug`)
 4. Link any related issues in the PR description
 5. A maintainer will review and merge when ready
 
@@ -35,25 +35,28 @@ Thank you for your interest in contributing! This document outlines how to contr
 | Directory | Purpose |
 |-----------|---------|
 | `app/` | Main application module — source code, resources, build config |
+| `shared/` | Android-independent domain and multi-source search logic |
 | `buildSrc/` | Build logic — versions, plugins, dependencies |
 | `.github/` | GitHub Actions CI, issue templates |
 
 ## Building
 
 ```bash
-export JAVA_HOME=~/jdk-17.0.11+9
+export JAVA_HOME=/path/to/jdk-21
 export PATH=$JAVA_HOME/bin:$PATH
 
-./gradlew assembleDebug    # Debug build
-./gradlew assembleRelease  # Release build
+./gradlew :app:assembleStandardDebug    # Debug build
+./gradlew :app:assembleStandardRelease  # Release compile check; not publishable without signing
 ```
 
 ## Testing
 
-- Run unit tests: `./gradlew test`
-- Run instrumented tests: `./gradlew connectedAndroidTest`
+- Run unit tests: `./gradlew :shared:test :app:testStandardDebugUnitTest`
+- Run lint: `./gradlew :app:lintStandardDebug` (CI rejects new error/fatal findings).
+- CI exercises clean-install and upgrade smoke on an Android emulator. Add instrumented tests for new device-dependent behavior.
 - Test on physical devices when possible
-- Verify on multiple Android versions (API 23, 29, 34+)
+- Verify on multiple Android versions (API 26 min, 33, 34/35 and 37 where available)
+- Complete [release QA](docs/RELEASE_QA.md) before publishing
 
 ## Reporting Bugs
 

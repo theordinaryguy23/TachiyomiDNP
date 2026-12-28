@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloudflare_verification_required">Situs memerlukan verifikasi. Buka di WebView, selesaikan verifikasi situs, lalu coba lagi.</string>
+    <string name="cloudflare_search_verification_required">Situs memerlukan verifikasi. Selesaikan verifikasi di WebView, lalu coba lagi sumber ini.</string>
+    <string name="source_search_auth_required">Sumber ini memerlukan masuk akun.</string>
+    <string name="source_search_blocked">Permintaan diblokir oleh sumber ini.</string>
+    <string name="source_search_connection">Tidak dapat terhubung ke sumber ini. Periksa koneksi dan coba lagi.</string>
+    <string name="source_search_unavailable">Sumber ini tidak tersedia untuk sementara.</string>
+    <string name="source_search_failed">Pencarian pada sumber ini gagal. Coba lagi.</string>
+</resources>

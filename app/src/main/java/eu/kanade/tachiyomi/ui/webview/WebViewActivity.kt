@@ -13,6 +13,7 @@ import androidx.activity.addCallback
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.system.WebViewClientCompat
@@ -21,10 +22,12 @@ import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.toast
 import timber.log.Timber
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import uy.kohesive.injekt.injectLazy
 
 open class WebViewActivity : BaseWebViewActivity() {
     private val sourceManager by injectLazy<SourceManager>()
+    private val configuredNetwork by injectLazy<NetworkHelper>()
     private var bundle: Bundle? = null
 
     private var backPressedCallback: OnBackPressedCallback? = null
@@ -66,17 +69,25 @@ open class WebViewActivity : BaseWebViewActivity() {
         }
         if (bundle == null) {
             val url = intent.extras?.getString(URL_KEY) ?: return
-            var headers = emptyMap<String, String>()
-            (sourceManager.get(intent.extras?.getLong(SOURCE_KEY) ?: 0L) as? HttpSource)?.let { source ->
-                try {
-                    headers = source.headers.toMultimap().mapValues { it.value.getOrNull(0) ?: "" }
-                } catch (e: Exception) {
-                    Timber.e(e, "Failed to build headers")
-                }
+            val target = url.toHttpUrlOrNull()
+            if (target == null) {
+                finish()
+                return
             }
 
-            headers["user-agent"]?.let {
-                binding.webview.settings.userAgentString = it
+            var headers = emptyMap<String, String>()
+            val source = sourceManager.get(intent.extras?.getLong(SOURCE_KEY) ?: 0L) as? HttpSource
+            val base = source?.baseUrl?.toHttpUrlOrNull()
+            if (source != null && base != null && SourceWebViewPolicy.sameOrigin(base, target)) {
+                try {
+                    val sourceHeaders = source.headers.toMultimap().mapValues { it.value.firstOrNull().orEmpty() }
+                    headers = SourceWebViewPolicy.initialHeaders(source.baseUrl, url, sourceHeaders)
+                    // Match the user's configured/source UA for legitimate source browsing.
+                    val ua = source.headers["User-Agent"] ?: configuredNetwork.defaultUserAgent
+                    ua?.takeIf { it.isNotBlank() }?.let { binding.webview.settings.userAgentString = it }
+                } catch (_: Exception) {
+                    Timber.w("Unable to initialize source WebView headers")
+                }
             }
 
             binding.webview.webViewClient =
@@ -85,14 +96,9 @@ open class WebViewActivity : BaseWebViewActivity() {
                         view: WebView,
                         url: String,
                     ): Boolean {
-                        // Don't attempt to open blobs as webpages
-                        if (url.startsWith("blob:http")) {
-                            return false
-                        }
-
-                        // Continue with request, but with custom headers
-                        view.loadUrl(url, headers)
-                        return true
+                        // Let Chromium own normal navigation and cookies. Calling loadUrl here
+                        // would reattach source headers to unrelated domains and replay links.
+                        return !SourceWebViewPolicy.canNavigate(url)
                     }
 
                     override fun onPageFinished(

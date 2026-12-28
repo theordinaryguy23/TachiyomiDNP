@@ -25,7 +25,7 @@ class Bangumi(
 
     private val interceptor by lazy { BangumiInterceptor(this) }
 
-    private val api by lazy { BangumiApi(client, interceptor) }
+    private val api by lazy { BangumiApi(networkService.secureClient, interceptor) }
 
     override fun getScoreList(): List<String> = IntRange(0, 10).map(Int::toString)
 

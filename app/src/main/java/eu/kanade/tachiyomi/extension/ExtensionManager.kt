@@ -19,9 +19,11 @@ import eu.kanade.tachiyomi.ui.extension.ExtensionIntallInfo
 import eu.kanade.tachiyomi.util.system.launchNow
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.withUIContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.parcelize.Parcelize
@@ -58,11 +60,6 @@ class ExtensionManager(
     private val iconMap = mutableMapOf<String, Drawable>()
 
     val downloadSharedFlow = installer.downloadSharedFlow
-
-    private fun getExtension(downloadId: Long): String? =
-        installer.activeDownloads.entries
-            .find { downloadId == it.value }
-            ?.key
 
     /**
      * Relay used to notify the installed extensions.
@@ -243,7 +240,15 @@ class ExtensionManager(
     suspend fun installExtension(
         extension: ExtensionInfo,
         scope: CoroutineScope,
-    ): Flow<ExtensionIntallInfo> = installer.downloadAndInstall(api.getApkUrl(extension), extension, scope)
+    ): Flow<ExtensionIntallInfo> = try {
+        installer.downloadAndInstall(api.getApkUrl(extension), extension, scope)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Timber.e(e, "Invalid extension download URL for ${extension.pkgName}")
+        setInstallationResult(extension.pkgName, false)
+        flowOf(InstallStep.Error to null)
+    }
 
     /**
      * Sets the result of the installation of an extension.
@@ -255,8 +260,7 @@ class ExtensionManager(
         downloadId: Long,
         result: Boolean,
     ) {
-        val pkgName = getExtension(downloadId) ?: return
-        setInstallationResult(pkgName, result)
+        installer.setInstallationResult(downloadId, result)
     }
 
     fun cleanUpInstallation(pkgName: String) {
@@ -287,8 +291,7 @@ class ExtensionManager(
         downloadId: Long,
         sessionId: Int,
     ) {
-        val pkgName = getExtension(downloadId) ?: return
-        setInstalling(pkgName, sessionId)
+        installer.registerSession(downloadId, sessionId)
     }
 
     /**
@@ -307,29 +310,32 @@ class ExtensionManager(
         installer.setPending(pkgName)
     }
 
+    internal fun isActiveInstall(downloadId: Long, pkgName: String?): Boolean =
+        installer.isActiveDownload(downloadId, pkgName)
+
+    internal fun registerInstallSession(downloadId: Long, sessionId: Int): Boolean =
+        installer.registerSession(downloadId, sessionId)
+
+    internal fun isActiveInstallSession(downloadId: Long, pkgName: String?, sessionId: Int): Boolean =
+        installer.isActiveSession(downloadId, pkgName, sessionId)
+
+    internal fun claimInstallConfirmation(downloadId: Long, sessionId: Int): Boolean =
+        installer.claimConfirmation(downloadId, sessionId)
+
+    internal fun reportInstallSessionResult(downloadId: Long, sessionId: Int, result: Boolean) {
+        installer.setInstallationResult(downloadId, result, sessionId)
+    }
+
     fun getInstallInfo(pkgName: String): ExtensionIntallInfo? {
-        val installStep =
-            when {
-                installer.downloadInstallerMap[pkgName] != null &&
-                    context.packageManager.packageInstaller
-                        .getSessionInfo(installer.downloadInstallerMap[pkgName] ?: 0) != null -> {
-                    InstallStep.Installing
-                }
-                installer.activeDownloads[pkgName] != null -> InstallStep.Downloading
-                ExtensionInstallerJob
-                    .activeInstalls()
-                    ?.contains(pkgName) == true -> InstallStep.Pending
-                else -> return null
+        val installStep = installer.currentStep(pkgName)
+            ?: if (ExtensionInstallerJob.activeInstalls()?.contains(pkgName) == true) InstallStep.Pending else return null
+        val sessionInfo = installer.downloadInstallerMap[pkgName]?.let { sessionId ->
+            try {
+                context.packageManager.packageInstaller.getSessionInfo(sessionId)
+            } catch (_: Exception) {
+                null
             }
-        val sessionInfo =
-            run {
-                val sessionId = installer.downloadInstallerMap[pkgName]
-                if (sessionId != null) {
-                    context.packageManager.packageInstaller.getSessionInfo(sessionId)
-                } else {
-                    null
-                }
-            }
+        }
         return ExtensionIntallInfo(installStep, sessionInfo)
     }
 

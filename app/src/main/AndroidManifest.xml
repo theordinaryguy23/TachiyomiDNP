@@ -296,7 +296,7 @@
             android:value="@integer/google_play_services_version" />
 
         <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing"
-            android:value="false" />
+            android:value="true" />
         <meta-data android:name="android.webkit.WebView.MetricsOptOut"
             android:value="true" />
 

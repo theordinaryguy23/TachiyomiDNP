@@ -24,5 +24,5 @@ object BackupConst {
     const val BACKUP_READ_MANGA = 0x80
     const val BACKUP_READ_MANGA_MASK = 0x80
 
-    const val BACKUP_ALL = 0x7F
+    const val BACKUP_ALL = 0xFF
 }

@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# CI-only smoke on a clean, temporary Android 35 emulator. The debug variant
+# also checks a private-data sentinel survives the actual package upgrade.
+set -euo pipefail
+baseline="${1:?Usage: android-upgrade-smoke.sh baseline.apk candidate.apk debug|release}"
+candidate="${2:?Usage: android-upgrade-smoke.sh baseline.apk candidate.apk debug|release}"
+mode="${3:?Specify debug or release}"
+[[ "$mode" == debug || "$mode" == release ]] || { echo 'Invalid smoke mode' >&2; exit 2; }
+[[ -s "$baseline" && -s "$candidate" ]] || { echo 'Both APK files are required' >&2; exit 2; }
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+candidate_code="$(sed -nE 's/^ *const val versionCode = ([0-9]+)$/\1/p' "$repo/buildSrc/src/main/kotlin/Dependencies.kt")"
+package='eu.kanade.tachiyomi.dnp'
+component="$package/eu.kanade.tachiyomi.ui.main.MainActivity"
+logs="${RUNNER_TEMP:-/tmp}/tachi-emulator-$mode"
+mkdir -p "$logs"
+
+sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+[[ -n "$sdk" ]] || { echo 'Android SDK is required' >&2; exit 2; }
+export PATH="$sdk/emulator:$sdk/platform-tools:$sdk/cmdline-tools/latest/bin:$PATH"
+export ANDROID_AVD_HOME="$logs/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+[[ -r /dev/kvm && -w /dev/kvm ]] || { echo 'KVM unavailable; cannot verify emulator smoke' >&2; exit 2; }
+image='system-images;android-35;google_apis;x86_64'
+sdkmanager --install "$image"
+printf 'no\n' | avdmanager create avd --force --name tachi-upgrade -k "$image"
+# The CI emulator must not sign in to accounts or query real content sources.
+emulator -avd tachi-upgrade -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect >"$logs/emulator.log" 2>&1 &
+emu_pid=$!
+cleanup() {
+    adb logcat -d >"$logs/logcat.log" 2>/dev/null || true
+    adb emu kill >/dev/null 2>&1 || true
+    kill "$emu_pid" 2>/dev/null || true
+}
+trap cleanup EXIT
+timeout 300 adb wait-for-device
+ready=false
+for ((attempt=0; attempt<150; attempt++)); do
+    if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then
+        ready=true
+        break
+    fi
+    sleep 2
+done
+[[ "$ready" == true ]] || { echo 'Emulator did not finish booting' >&2; exit 1; }
+adb shell input keyevent 82
+adb shell svc wifi disable
+adb shell svc data disable
+
+install() {
+    local file="$1" output
+    output="$(adb install --no-streaming -r "$file")" || { echo "$output" >&2; return 1; }
+    printf '%s\n' "$output"
+    grep -q 'Success' <<< "$output"
+}
+
+verify_version() {
+    local version_code="$1" dump
+    dump="$(adb shell dumpsys package "$package")"
+    grep -Eq "versionCode=$version_code([[:space:]]|$)" <<< "$dump"
+}
+
+launch() {
+    local phase="$1"
+    adb logcat -b crash -c
+    adb shell am force-stop "$package"
+    adb shell am start -W -n "$component" >"$logs/$phase-start.log"
+    cat "$logs/$phase-start.log"
+    grep -q 'Status: ok' "$logs/$phase-start.log"
+    sleep 10
+    adb shell pidof "$package" | grep -Eq '[0-9]+'
+    adb logcat -b crash -d >"$logs/$phase-crash.log"
+    if grep -Fq "Process: $package," "$logs/$phase-crash.log"; then
+        cat "$logs/$phase-crash.log"
+        echo "App crashed during $phase" >&2
+        return 1
+    fi
+}
+
+install "$baseline"
+verify_version 125
+launch baseline
+adb shell am force-stop "$package"
+if [[ "$mode" == debug ]]; then
+    adb shell "run-as $package sh -c 'mkdir -p files && echo tachi-v197-upgrade-check > files/ci-upgrade-sentinel'"
+fi
+
+# No uninstall, clear-data, or downgrade flag: this must be an in-place upgrade.
+install "$candidate"
+verify_version "$candidate_code"
+launch candidate
+if [[ "$mode" == debug ]]; then
+    sentinel="$(adb shell run-as "$package" cat files/ci-upgrade-sentinel | tr -d '\r')"
+    [[ "$sentinel" == 'tachi-v197-upgrade-check' ]] || { echo 'Private data sentinel missing' >&2; exit 1; }
+fi
+printf 'PASS: %s baseline and candidate launched after in-place Android 35 upgrade.\n' "$mode"

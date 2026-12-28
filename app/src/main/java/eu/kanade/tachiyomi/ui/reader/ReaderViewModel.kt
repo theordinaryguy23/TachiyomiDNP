@@ -51,6 +51,8 @@ import eu.kanade.tachiyomi.util.system.localeContext
 import eu.kanade.tachiyomi.util.system.withIOContext
 import eu.kanade.tachiyomi.util.system.withUIContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -66,7 +68,8 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import rx.Completable
 import rx.Subscription
@@ -96,6 +99,9 @@ class ReaderViewModel(
     private val subscriptions = mutableListOf<Subscription>()
 
     private val downloadProvider = DownloadProvider(preferences.context)
+
+    private val viewerFlagsMutex = Mutex()
+    private var viewerFlagsGeneration = 0L
 
     private val eventChannel = Channel<Event>()
     val eventFlow = eventChannel.receiveAsFlow()
@@ -203,8 +209,7 @@ class ReaderViewModel(
      */
     fun onSaveInstanceState() {
         val currentChapter = getCurrentChapter() ?: return
-        saveChapterProgress(currentChapter)
-        saveChapterHistory(currentChapter)
+        saveReadingProgress(currentChapter)
     }
 
     /**
@@ -634,10 +639,11 @@ class ReaderViewModel(
      */
     private fun saveChapterProgress(readerChapter: ReaderChapter) {
         readerChapter.requestedPage = readerChapter.chapter.last_page_read
-        db.getChapter(readerChapter.chapter.id!!).executeAsBlocking()?.let { dbChapter ->
-            readerChapter.chapter.bookmark = dbChapter.bookmark
-        }
         if (!preferences.incognitoMode().get() || hasTrackers) {
+            val chapterId = readerChapter.chapter.id ?: return
+            db.getChapter(chapterId).executeAsBlocking()?.let { dbChapter ->
+                readerChapter.chapter.bookmark = dbChapter.bookmark
+            }
             db.updateChapterProgress(readerChapter.chapter).executeAsBlocking()
         }
     }
@@ -648,8 +654,9 @@ class ReaderViewModel(
     private fun saveChapterHistory(readerChapter: ReaderChapter) {
         if (!preferences.incognitoMode().get()) {
             val readAt = Date().time
-            val sessionReadDuration = chapterReadStartTime?.let { readAt - it } ?: 0
-            val oldTimeRead = db.getHistoryByChapterUrl(readerChapter.chapter.url).executeAsBlocking()?.time_read ?: 0
+            val chapterId = readerChapter.chapter.id ?: return
+            val sessionReadDuration = chapterReadStartTime?.let { (readAt - it).coerceAtLeast(0) } ?: 0
+            val oldTimeRead = db.getHistoryByChapterId(chapterId).executeAsBlocking()?.time_read ?: 0
             val history =
                 History.create(readerChapter.chapter).apply {
                     last_read = readAt
@@ -718,23 +725,43 @@ class ReaderViewModel(
      */
     fun setMangaReadingMode(readingModeType: Int) {
         val manga = manga ?: return
+        manga.readingModeType = readingModeType
+        state.value.viewerChapters?.currChapter?.let {
+            it.requestedPage = it.chapter.last_page_read
+        }
+        persistViewerFlags(manga)
+    }
 
-        runBlocking(Dispatchers.IO) {
-            manga.readingModeType = readingModeType
-            db.updateViewerFlags(manga).executeAsBlocking()
-            val currChapters = state.value.viewerChapters
-            if (currChapters != null) {
-                // Save current page
-                val currChapter = currChapters.currChapter
-                currChapter.requestedPage = currChapter.chapter.last_page_read
-
-                mutableState.update {
-                    it.copy(
-                        manga = db.getManga(manga.id!!).executeAsBlocking(),
-                        viewerChapters = currChapters,
-                    )
+    /**
+     * Keep the in-memory selection immediate while serializing durable writes away from Main.
+     * A write started here completes even if the reader closes; an obsolete write never reloads
+     * the UI or blocks Main awaiting the rendezvous event channel.
+     */
+    private fun persistViewerFlags(manga: Manga) {
+        val id = manga.id ?: return
+        val flags = manga.viewer_flags
+        val generation = ++viewerFlagsGeneration
+        val snapshot = Manga.create(manga.source).apply {
+            this.id = id
+            viewer_flags = flags
+        }
+        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                withContext(NonCancellable) {
+                    viewerFlagsMutex.withLock {
+                        withContext(Dispatchers.IO) {
+                            db.updateViewerFlags(snapshot).executeAsBlocking()
+                        }
+                    }
                 }
-                eventChannel.send(Event.ReloadMangaAndChapters)
+                if (generation == viewerFlagsGeneration && this@ReaderViewModel.manga?.id == id) {
+                    // Refresh both orientation and viewer after the latest combined flags write.
+                    eventChannel.send(Event.SetOrientation(getMangaOrientationType()))
+                    eventChannel.send(Event.ReloadMangaAndChapters)
+                }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                Timber.e(error, "Could not save reader settings")
             }
         }
     }
@@ -755,25 +782,8 @@ class ReaderViewModel(
      */
     fun setMangaOrientationType(rotationType: Int) {
         val manga = manga ?: return
-        this.manga?.orientationType = rotationType
-        db.updateViewerFlags(manga).executeAsBlocking()
-
-        Timber.i("Manga orientation is ${manga.orientationType}")
-
-        viewModelScope.launchIO {
-            db.updateViewerFlags(manga).executeAsBlocking()
-            val currChapters = state.value.viewerChapters
-            if (currChapters != null) {
-                mutableState.update {
-                    it.copy(
-                        manga = db.getManga(manga.id!!).executeAsBlocking(),
-                        viewerChapters = currChapters,
-                    )
-                }
-                eventChannel.send(Event.SetOrientation(getMangaOrientationType()))
-                eventChannel.send(Event.ReloadViewerChapters)
-            }
-        }
+        manga.orientationType = rotationType
+        persistViewerFlags(manga)
     }
 
     /**
@@ -876,7 +886,7 @@ class ReaderViewModel(
         val baseDir =
             Environment.getExternalStorageDirectory().absolutePath +
                 File.separator + Environment.DIRECTORY_PICTURES +
-                File.separator + context.getString(R.string.app_name)
+                File.separator + "TachiyomiDNP"
         val destDir =
             if (preferences.folderPerManga().get()) {
                 File(baseDir + File.separator + DiskUtil.buildValidFilename(manga.title))
@@ -917,7 +927,7 @@ class ReaderViewModel(
             val baseDir =
                 Environment.getExternalStorageDirectory().absolutePath +
                     File.separator + Environment.DIRECTORY_PICTURES +
-                    File.separator + context.getString(R.string.app_name)
+                    File.separator + "TachiyomiDNP"
             val destDir =
                 if (preferences.folderPerManga().get()) {
                     File(baseDir + File.separator + DiskUtil.buildValidFilename(manga.title))

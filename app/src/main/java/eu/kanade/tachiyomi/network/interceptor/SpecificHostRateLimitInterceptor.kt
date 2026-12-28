@@ -1,11 +1,9 @@
 package eu.kanade.tachiyomi.network.interceptor
 
-import android.os.SystemClock
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Response
-import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -36,80 +34,9 @@ class SpecificHostRateLimitInterceptor(
     period: Long,
     unit: TimeUnit,
 ) : Interceptor {
-    private val requestQueue = ArrayList<Long>(permits)
-    private val rateLimitMillis = unit.toMillis(period)
+    private val limiter = RequestRateLimiter(permits, unit.toMillis(period).coerceAtLeast(1L))
     private val host = httpUrl.host
 
-    private fun now(): Long =
-        try {
-            SystemClock.elapsedRealtime()
-        } catch (_: Throwable) {
-            System.currentTimeMillis()
-        }
-
-    override fun intercept(chain: Interceptor.Chain): Response {
-        // Ignore canceled calls, otherwise they would jam the queue
-        if (chain.call().isCanceled()) {
-            throw IOException()
-        } else if (chain.request().url.host != host) {
-            return chain.proceed(chain.request())
-        }
-
-        synchronized(requestQueue) {
-            val now = now()
-            val waitTime =
-                if (requestQueue.size < permits) {
-                    0
-                } else {
-                    val oldestReq = requestQueue[0]
-
-                    if ((now - oldestReq) >= rateLimitMillis) {
-                        0
-                    } else {
-                        (oldestReq + rateLimitMillis) - now // Remaining time
-                    }
-                }
-
-            // Final check
-            if (chain.call().isCanceled()) {
-                throw IOException()
-            }
-
-            if (requestQueue.size == permits) {
-                requestQueue.removeAt(0)
-            }
-            if (waitTime > 0) {
-                requestQueue.add(now + waitTime)
-                Thread.sleep(waitTime) // Sleep inside synchronized to pause queued requests
-            } else {
-                requestQueue.add(now)
-            }
-        }
-
-        var response = chain.proceed(chain.request())
-        var retryCount = 0
-        val maxRetries = 3
-
-        while ((response.code == 429) && (retryCount < maxRetries)) {
-            if (chain.call().isCanceled()) {
-                break
-            }
-            response.close()
-            retryCount++
-            val retryAfterSeconds = response.header("Retry-After")?.toLongOrNull()
-            val delayMillis = if ((retryAfterSeconds != null) && (retryAfterSeconds > 0)) {
-                retryAfterSeconds * 1000L
-            } else {
-                1000L * (1 shl (retryCount - 1))
-            }
-            try {
-                Thread.sleep(delayMillis)
-            } catch (e: InterruptedException) {
-                throw IOException("Interrupted during rate limit backoff", e)
-            }
-            response = chain.proceed(chain.request())
-        }
-
-        return response
-    }
+    override fun intercept(chain: Interceptor.Chain): Response =
+        if (chain.request().url.host == host) limiter.intercept(chain) else chain.proceed(chain.request())
 }

@@ -23,7 +23,10 @@ import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.activityOptionsBackgroundOptions
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
@@ -76,9 +79,7 @@ class ExtensionInstallBroadcast : BroadcastReceiver() {
             downloadId: Long,
         ) {
             val extensionManager: ExtensionManager by injectLazy()
-            if (pkgName != null) {
-                extensionManager.setInstallationResult(pkgName, false)
-            } else if (downloadId != -1L) {
+            if (downloadId != -1L && extensionManager.isActiveInstall(downloadId, pkgName)) {
                 extensionManager.setInstallationResult(downloadId, false)
             }
         }
@@ -92,33 +93,27 @@ class ExtensionInstallBroadcast : BroadcastReceiver() {
         ) {
             val packageInstaller = context.packageManager.packageInstaller
             val extensionManager: ExtensionManager by injectLazy()
+            if (!extensionManager.isActiveInstall(downloadId, pkgName)) return
             var sessionId: Int? = null
             try {
-                val data =
-                    withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)
-                            ?: UniFile.fromUri(context, uri).openInputStream()
-                    }
-                if (data == null) {
-                    Timber.e("createAndCommitSession: failed to open input stream for uri=$uri pkg=$pkgName")
-                    reportInstallFailure(pkgName, downloadId)
-                    return
-                }
-
-                val params = SessionParams(SessionParams.MODE_FULL_INSTALL)
-                if (!pkgName.isNullOrEmpty()) {
-                    params.setAppPackageName(pkgName)
-                }
-                params.setInstallReason(PackageManager.INSTALL_REASON_USER)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    params.setRequireUserAction(USER_ACTION_NOT_REQUIRED)
-                }
-
-                val createdSessionId = packageInstaller.createSession(params)
-                sessionId = createdSessionId
-
                 withContext(Dispatchers.IO) {
+                    val data = context.contentResolver.openInputStream(uri)
+                        ?: UniFile.fromUri(context, uri).openInputStream()
+                        ?: throw IllegalStateException("Failed to open extension APK")
                     data.use { input ->
+                        val params = SessionParams(SessionParams.MODE_FULL_INSTALL)
+                        if (!pkgName.isNullOrEmpty()) params.setAppPackageName(pkgName)
+                        params.setInstallReason(PackageManager.INSTALL_REASON_USER)
+                        // Only request an OS-authorized unattended update for existing packages
+                        // installed by this app; PackageInstaller always decides whether approval is needed.
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !useActivityCallback) {
+                            params.setRequireUserAction(USER_ACTION_NOT_REQUIRED)
+                        }
+                        val createdSessionId = packageInstaller.createSession(params)
+                        sessionId = createdSessionId
+                        check(extensionManager.registerInstallSession(downloadId, createdSessionId)) {
+                            "Extension install operation is no longer active"
+                        }
                         packageInstaller.openSession(createdSessionId).use { session ->
                             session.openWrite("package", 0, -1).use { packageInSession ->
                                 input.copyTo(packageInSession)
@@ -166,12 +161,9 @@ class ExtensionInstallBroadcast : BroadcastReceiver() {
                                     )
                                 }
 
-                            // Register installing state BEFORE committing so fast callbacks
-                            // cannot race ahead and get overwritten by a stale sessionId.
-                            if (pkgName != null) {
-                                extensionManager.setInstalling(pkgName, createdSessionId)
-                            } else {
-                                extensionManager.setInstalling(downloadId, createdSessionId)
+                            currentCoroutineContext().ensureActive()
+                            check(extensionManager.isActiveInstallSession(downloadId, pkgName, createdSessionId)) {
+                                "Extension install operation cancelled before commit"
                             }
                             session.commit(pendingIntent.intentSender)
                         }
@@ -185,6 +177,7 @@ class ExtensionInstallBroadcast : BroadcastReceiver() {
                     } catch (_: Exception) {
                     }
                 }
+                if (error is CancellationException) throw error
                 reportInstallFailure(pkgName, downloadId)
                 withContext(Dispatchers.Main) {
                     context.toast(error.message)
@@ -202,15 +195,14 @@ class ExtensionInstallBroadcast : BroadcastReceiver() {
                 val pkgName = extras.getString(ExtensionInstaller.EXTRA_PKG_NAME)
                 val sessionId = extras.getInt(EXTRA_SESSION_ID, -1)
                 val extensionManager: ExtensionManager by injectLazy()
+                // Ignore late or duplicated callbacks from previous attempts and process restarts.
+                if (!extensionManager.isActiveInstallSession(downloadId, pkgName, sessionId)) return
                 fun setResult(success: Boolean) {
-                    if (pkgName != null) {
-                        extensionManager.setInstallationResult(pkgName, success)
-                    } else if (downloadId != -1L) {
-                        extensionManager.setInstallationResult(downloadId, success)
-                    }
+                    extensionManager.reportInstallSessionResult(downloadId, sessionId, success)
                 }
-                when (val status = extras.getInt(PackageInstaller.EXTRA_STATUS)) {
+                when (val status = extras.getInt(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
                     PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                        if (!extensionManager.claimInstallConfirmation(downloadId, sessionId)) return
                         val confirmIntent =
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                 extras.getParcelable(Intent.EXTRA_INTENT, Intent::class.java)

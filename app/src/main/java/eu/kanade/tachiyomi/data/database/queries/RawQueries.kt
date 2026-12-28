@@ -329,6 +329,12 @@ fun getReadMangaNotInLibraryQuery() =
     SELECT ${Manga.TABLE}.* 
     FROM ${Manga.TABLE} 
     WHERE ${Manga.COL_FAVORITE} = 0 AND ${Manga.COL_ID} IN(
-        SELECT ${Chapter.TABLE}.${Chapter.COL_MANGA_ID} FROM ${Chapter.TABLE} WHERE ${Chapter.COL_READ} = 1 OR ${Chapter.COL_LAST_PAGE_READ} != 0
+        SELECT ${Chapter.TABLE}.${Chapter.COL_MANGA_ID}
+        FROM ${Chapter.TABLE}
+        LEFT JOIN ${History.TABLE}
+          ON ${History.TABLE}.${History.COL_CHAPTER_ID} = ${Chapter.TABLE}.${Chapter.COL_ID}
+        WHERE ${Chapter.TABLE}.${Chapter.COL_READ} = 1
+          OR ${Chapter.TABLE}.${Chapter.COL_LAST_PAGE_READ} != 0
+          OR ${History.TABLE}.${History.COL_LAST_READ} > 0
     )
 """

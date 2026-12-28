@@ -4,9 +4,12 @@ import android.annotation.SuppressLint
 import android.view.View
 import androidx.core.view.isVisible
 import com.google.android.material.carousel.CarouselLayoutManager
+import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Manga
+import eu.kanade.tachiyomi.network.SourceSearchFailure
 import eu.kanade.tachiyomi.databinding.SourceGlobalSearchControllerCardBinding
 import eu.kanade.tachiyomi.source.LocalSource
+import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.base.holder.BaseFlexibleViewHolder
 import eu.kanade.tachiyomi.ui.migration.SearchController
 import eu.kanade.tachiyomi.util.system.LocaleHelper
@@ -60,14 +63,42 @@ class GlobalSearchHolder(
         binding.subtitle.isVisible = source !is LocalSource
         binding.subtitle.text = LocaleHelper.getDisplayName(source.lang)
 
+        // Reset recycled cards, including actions, before binding another source.
+        binding.noResults.setText(R.string.no_results_found)
+        binding.retrySource.isVisible = false
+        binding.retrySource.setOnClickListener(null)
+        binding.verifySource.isVisible = false
+        binding.verifySource.setOnClickListener(null)
+
         when {
+            item.error != null -> {
+                binding.progress.isVisible = false
+                binding.noResultsContainer.isVisible = true
+                binding.sourceCard.isVisible = false
+                val message = when (item.error) {
+                    SourceSearchFailure.VERIFICATION_REQUIRED -> R.string.cloudflare_search_verification_required
+                    SourceSearchFailure.RATE_LIMITED -> R.string.rate_limit_exceeded
+                    SourceSearchFailure.AUTH_REQUIRED -> R.string.source_search_auth_required
+                    SourceSearchFailure.BLOCKED -> R.string.source_search_blocked
+                    SourceSearchFailure.CONNECTION -> R.string.source_search_connection
+                    SourceSearchFailure.UNAVAILABLE -> R.string.source_search_unavailable
+                    else -> R.string.source_search_failed
+                }
+                binding.noResults.setText(message)
+                binding.retrySource.isVisible = true
+                binding.retrySource.setOnClickListener { adapter.controller.retrySource(source.id) }
+                if (item.error == SourceSearchFailure.VERIFICATION_REQUIRED && source is HttpSource) {
+                    binding.verifySource.isVisible = true
+                    binding.verifySource.setOnClickListener { adapter.controller.openSourceWebView(source) }
+                }
+            }
             results == null -> {
                 binding.progress.isVisible = true
                 showHolder()
             }
             results.isEmpty() -> {
                 binding.progress.isVisible = false
-                binding.noResults.isVisible = true
+                binding.noResultsContainer.isVisible = true
                 binding.sourceCard.isVisible = false
             }
             else -> {
@@ -114,6 +145,6 @@ class GlobalSearchHolder(
 
     private fun showHolder() {
         binding.sourceCard.isVisible = true
-        binding.noResults.isVisible = false
+        binding.noResultsContainer.isVisible = false
     }
 }

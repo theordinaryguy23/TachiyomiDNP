@@ -36,7 +36,7 @@ class Shikimori(
 
     private val interceptor by lazy { ShikimoriInterceptor(this) }
 
-    private val api by lazy { ShikimoriApi(client, interceptor) }
+    private val api by lazy { ShikimoriApi(networkService.secureClient, interceptor) }
 
     override fun getLogo() = R.drawable.ic_tracker_shikimori
 

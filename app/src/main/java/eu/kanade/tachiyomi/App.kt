@@ -26,6 +26,7 @@ import eu.kanade.tachiyomi.data.image.coil.CoilSetup
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.preference.asImmediateFlow
+import eu.kanade.tachiyomi.data.sync.SyncWorker
 import eu.kanade.tachiyomi.ui.library.LibraryPresenter
 import eu.kanade.tachiyomi.ui.recents.RecentsPresenter
 import eu.kanade.tachiyomi.ui.security.SecureActivityDelegate
@@ -67,6 +68,10 @@ open class App :
 
         CoilSetup(this)
         setupNotificationChannels()
+        // Older versions queued Firestore writers. Retire them without deleting
+        // their data or the user's sign-in; explicit recovery remains available.
+        runCatching { SyncWorker.cancelPeriodic(this) }
+            .onFailure { Timber.w(it, "Could not cancel legacy sync work; old worker payloads are disabled") }
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(this)
 

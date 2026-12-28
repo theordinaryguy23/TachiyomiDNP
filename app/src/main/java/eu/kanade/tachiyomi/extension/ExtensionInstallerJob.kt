@@ -31,6 +31,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -186,6 +187,7 @@ class ExtensionInstallerJob(
             onExtensionInstalled: (ExtensionManager.ExtensionInfo) -> Unit,
             onExtensionFailed: (ExtensionManager.ExtensionInfo) -> Unit,
             onProgress: (completed: Int, total: Int) -> Unit,
+            perExtensionTimeoutMs: Long = 10 * 60_000L,
         ): BatchInstallResult {
             val succeeded = mutableListOf<ExtensionManager.ExtensionInfo>()
             val failed = mutableListOf<ExtensionManager.ExtensionInfo>()
@@ -198,10 +200,16 @@ class ExtensionInstallerJob(
 
                 var terminalStep: InstallStep? = null
                 try {
-                    installExtension(extension).collect { info ->
-                        if (info.first.isCompleted()) {
-                            terminalStep = info.first
+                    val completed = withTimeoutOrNull(perExtensionTimeoutMs) {
+                        installExtension(extension).collect { info ->
+                            if (terminalStep == null && info.first.isCompleted()) {
+                                terminalStep = info.first
+                            }
                         }
+                        true
+                    }
+                    if (completed == null && terminalStep == null) {
+                        Timber.w("Extension batch item timed out: ${extension.pkgName}")
                     }
                 } catch (e: CancellationException) {
                     throw e

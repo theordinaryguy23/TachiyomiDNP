@@ -6,6 +6,7 @@ import kotlinx.serialization.protobuf.ProtoNumber
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 @Serializable
 data class Backup(
@@ -17,7 +18,14 @@ data class Backup(
     @ProtoNumber(105) var backupSourcePreferences: List<BackupSourcePreferences> = emptyList(),
 ) {
     companion object {
-        val filenameRegex = """(${BuildConfig.APPLICATION_ID}|tachiyomi)?_\d+-\d+-\d+_\d+-\d+\.(tachibk|proto\.gz)""".toRegex()
+        val filenameRegex = """(${BuildConfig.APPLICATION_ID}|tachiyomi)?_\d+-\d+-\d+_\d+-\d+(?:-\d{2}-\d{3}-[a-f0-9]+)?\.(tachibk|proto\.gz)""".toRegex()
+
+        /** Unique even when work is retried or started twice in one minute. */
+        fun getAutomaticBackupFilename(): String {
+            val date = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss-SSS", Locale.ROOT).format(Date())
+            val suffix = UUID.randomUUID().toString().replace("-", "")
+            return "${BuildConfig.APPLICATION_ID}_$date-$suffix.tachibk"
+        }
 
         fun getBackupFilename(): String {
             val date = SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.getDefault()).format(Date())

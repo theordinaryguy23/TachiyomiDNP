@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.source.shared
 
+import eu.kanade.tachiyomi.network.SourceSearchFailure
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.shared.model.Manga
@@ -28,21 +29,27 @@ class AndroidCatalogueSourceAdapter(
             FilterList()
         }
 
-        return source
-            .getSearchManga(1, query, filters)
-            .mangas
-            .take(10)
-            .map { manga ->
-                Manga(
-                    sourceId = source.id,
-                    title = manga.title,
-                    url = manga.url,
-                    thumbnailUrl = manga.thumbnail_url,
-                    author = manga.author,
-                    artist = manga.artist,
-                    description = manga.description,
-                    status = manga.status,
-                )
-            }
+        return try {
+            source
+                .getSearchManga(1, query, filters)
+                .mangas
+                .take(10)
+                .map { manga ->
+                    Manga(
+                        sourceId = source.id,
+                        title = manga.title,
+                        url = manga.url,
+                        thumbnailUrl = manga.thumbnail_url,
+                        author = manga.author,
+                        artist = manga.artist,
+                        description = manga.description,
+                        status = manga.status,
+                    )
+                }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            throw SourceSearchFailure.from(error).asException()
+        }
     }
 }

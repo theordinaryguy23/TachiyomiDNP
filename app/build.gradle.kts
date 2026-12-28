@@ -186,8 +186,11 @@ androidComponents {
 
     lint {
         disable.addAll(listOf("MissingTranslation", "ExtraTranslation"))
+        // The pinned v1.9.6 comparative lint gate in CI rejects new errors/fatals
+        // while allowing legacy debt. Do not auto-generate an empty/suppressed baseline.
         abortOnError = false
         checkReleaseBuilds = false
+        xmlReport = true
     }
 
     compileOptions {

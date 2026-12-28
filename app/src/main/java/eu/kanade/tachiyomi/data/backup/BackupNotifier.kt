@@ -55,6 +55,7 @@ class BackupNotifier(
         context.notificationManager.cancel(Notifications.ID_BACKUP_PROGRESS)
 
         with(completeNotificationBuilder) {
+            clearActions()
             setContentTitle(context.getString(R.string.backup_failed))
             setContentText(error)
 
@@ -79,6 +80,21 @@ class BackupNotifier(
             )
 
             show(Notifications.ID_BACKUP_COMPLETE)
+        }
+    }
+
+    fun showCloudBackupComplete() = showCloudBackupStatus(R.string.google_drive_sync_success)
+
+    fun showCloudBackupRetry() = showCloudBackupStatus(R.string.google_drive_backup_retry)
+
+    fun showCloudBackupError() = showCloudBackupStatus(R.string.google_drive_backup_error)
+
+    private fun showCloudBackupStatus(message: Int) {
+        with(completeNotificationBuilder) {
+            clearActions()
+            setContentTitle(context.getString(R.string.google_drive_backup))
+            setContentText(context.getString(message))
+            show(Notifications.ID_CLOUD_BACKUP_COMPLETE)
         }
     }
 
@@ -119,6 +135,7 @@ class BackupNotifier(
         context.notificationManager.cancel(Notifications.ID_RESTORE_PROGRESS)
 
         with(completeNotificationBuilder) {
+            clearActions()
             setContentTitle(context.getString(R.string.restore_error))
             setContentText(error)
 
