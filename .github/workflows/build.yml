@@ -283,7 +283,23 @@ jobs:
             echo 'Release already exists. Refusing to overwrite assets.' >&2
             exit 1
           fi
+          # Use the approved tag's own changelog, not a moving branch or a generic PR title.
+          gh api "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$GITHUB_REF_NAME" --jq '.content' | base64 --decode > "$RUNNER_TEMP/release-changelog.md"
+          python3 - "$RUNNER_TEMP/release-changelog.md" "$GITHUB_REF_NAME" "$RUNNER_TEMP/release-notes.md" <<'PYNOTES'
+          import pathlib, re, sys
+          source, version, output = sys.argv[1:]
+          headings = list(re.finditer(r"(?m)^## (v[0-9]+\.[0-9]+\.[0-9]+)(?:[ \t].*)?$", pathlib.Path(source).read_text()))
+          matches = [i for i,h in enumerate(headings) if h.group(1) == version]
+          if len(matches) != 1:
+              raise SystemExit("Expected exactly one matching release changelog section")
+          i = matches[0]
+          content = pathlib.Path(source).read_text()
+          notes = content[headings[i].end():headings[i+1].start() if i+1 < len(headings) else len(content)].strip()
+          if not notes:
+              raise SystemExit("Refusing to publish without release notes")
+          pathlib.Path(output).write_text(notes + "\n")
+          PYNOTES
           args=()
           if [[ "$PRERELEASE" == true ]]; then args+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "TachiyomiDNP $GITHUB_REF_NAME" --generate-notes "${args[@]}" *.apk SHA256SUMS
+            --title "TachiyomiDNP $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md" "${args[@]}" *.apk SHA256SUMS
