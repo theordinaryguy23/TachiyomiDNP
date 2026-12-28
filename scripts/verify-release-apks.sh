@@ -17,14 +17,10 @@ aapt="$(dirname "$apksigner")/aapt"
 printf '%s  %s\n' '075c70e3c90c98ce0605588624f4f73573e52256c7e550cdba372b11164904a5' "$baseline" | sha256sum --check --status
 
 certificate() {
-    local report digest
-    report="$("$apksigner" verify --print-certs "$1")" || return 1
-    digest="$(printf '%s\n' "$report" | sed -nE 's/^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-fA-F]{64})$/\1/p')"
-    [[ "$digest" =~ ^[0-9a-fA-F]{64}$ ]] || {
-        echo "Expected exactly one verified APK signer: $1" >&2
-        return 1
-    }
-    printf '%s\n' "${digest,,}"
+    local report
+    # apk verification itself must succeed before reading the certificate.
+    report="$("$apksigner" verify --verbose --print-certs "$1")" || return 1
+    printf '%s\n' "$report" | python3 "$repo/scripts/parse-apk-signer.py"
 }
 
 expected="$(certificate "$baseline")"

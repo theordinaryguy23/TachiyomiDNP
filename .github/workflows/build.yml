@@ -49,8 +49,10 @@ jobs:
           echo "Publishing requires a version tag ref and completed manual device QA." >&2
           exit 1
 
-      - name: Run lint gate fixture tests
-        run: python3 scripts/test-check-new-lint.py
+      - name: Run release gate fixture tests
+        run: |
+          python3 scripts/test-check-new-lint.py
+          python3 scripts/test-parse-apk-signer.py
 
       # Keep untrusted PRs and ordinary compile checks away from release secrets.
       - name: Use dummy Google services configuration

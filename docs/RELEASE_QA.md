@@ -34,6 +34,7 @@ Locally (with an installed Android SDK):
 ./gradlew :shared:test :app:testStandardDebugUnitTest
 ./gradlew :app:lintStandardDebug :app:assembleStandardDebug :app:assembleStandardRelease
 python3 scripts/test-check-new-lint.py
+python3 scripts/test-parse-apk-signer.py
 ```
 
 CI attaches compile-check APKs labeled **unsigned-release-check-not-for-install**,
