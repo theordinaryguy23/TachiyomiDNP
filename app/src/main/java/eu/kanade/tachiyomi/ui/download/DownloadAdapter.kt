@@ -4,6 +4,7 @@ import android.view.MenuItem
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.davidea.flexibleadapter.items.AbstractFlexibleItem
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.data.download.DownloadManager
 import uy.kohesive.injekt.injectLazy
 
 /**
@@ -23,6 +24,7 @@ class DownloadAdapter(
      */
     val downloadItemListener: DownloadItemListener = controller
     val preferences: PreferencesHelper by injectLazy()
+    val downloadManager: DownloadManager by injectLazy()
 
     interface DownloadItemListener {
         /**

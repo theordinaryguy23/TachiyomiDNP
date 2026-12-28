@@ -2,8 +2,8 @@
 # Public, immutable baseline downloaded for certificate and upgrade QA.
 set -euo pipefail
 target="${1:?Usage: fetch-android-upgrade-baseline.sh output.apk}"
-url='https://github.com/theordinaryguy23/TachiyomiDNP/releases/download/v1.9.6/TachiyomiDNP-1.9.6-release-x86_64.apk'
-digest='075c70e3c90c98ce0605588624f4f73573e52256c7e550cdba372b11164904a5'
+url='https://github.com/theordinaryguy23/TachiyomiDNP/releases/download/v1.9.7/TachiyomiDNP-1.9.7-release-x86_64.apk'
+digest='d54d7f35cd17246f4818cdf82c7a88442a840fdfef6eb4b99011cedc1e401915'
 mkdir -p "$(dirname "$target")"
 if [[ ! -f "$target" ]]; then
     # Write to a temporary path; never leave a partially downloaded baseline as valid.

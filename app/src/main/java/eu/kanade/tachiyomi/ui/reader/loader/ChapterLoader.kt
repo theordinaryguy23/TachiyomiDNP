@@ -11,6 +11,9 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.util.system.withIOContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
 
 /**
@@ -27,37 +30,43 @@ class ChapterLoader(
      * Assigns the chapter's page loader and loads the its pages. Returns immediately if the chapter
      * is already loaded.
      */
-    suspend fun loadChapter(chapter: ReaderChapter) {
-        if (chapterIsReady(chapter)) {
-            return
-        }
-
-        chapter.state = ReaderChapter.State.Loading
-        withIOContext {
-            Timber.d("Loading pages for ${chapter.chapter.name}")
-            try {
-                val loader = getPageLoader(chapter)
-                chapter.pageLoader = loader
-
-                val pages =
-                    loader
-                        .getPages()
-                        .onEach { it.chapter = chapter }
-
-                if (pages.isEmpty()) {
-                    throw Exception(context.getString(R.string.no_pages_found))
+    // Callers retain a temporary chapter reference until this operation and its state commit finish.
+    suspend fun loadChapter(chapter: ReaderChapter, refreshDownloaded: Boolean = false) {
+        chapter.loadMutex.withLock {
+            withIOContext {
+                if (refreshDownloaded && chapter.pageLoader is HttpPageLoader &&
+                    downloadManager.isChapterDownloaded(chapter.chapter, manga)
+                ) {
+                    chapter.pageLoader?.recycle()
+                    chapter.pageLoader = null
+                    chapter.state = ReaderChapter.State.Wait
                 }
+                if (chapterIsReady(chapter)) return@withIOContext
 
-                // If the chapter is partially read, set the starting page to the last the user read
-                // otherwise use the requested page.
-                if (!chapter.chapter.read) {
-                    chapter.requestedPage = chapter.chapter.last_page_read
+                chapter.pageLoader?.recycle()
+                chapter.pageLoader = null
+                chapter.state = ReaderChapter.State.Loading
+                Timber.d("Loading pages for ${chapter.chapter.name}")
+                var loader: PageLoader? = null
+                try {
+                    loader = getPageLoader(chapter)
+                    val pages = loader.getPages().onEach { it.chapter = chapter }
+                    ensureActive()
+                    if (pages.isEmpty()) {
+                        throw Exception(context.getString(R.string.no_pages_found))
+                    }
+                    // For partially read chapters resume the user's saved page.
+                    if (!chapter.chapter.read) {
+                        chapter.requestedPage = chapter.chapter.last_page_read
+                    }
+                    chapter.pageLoader = loader
+                    chapter.state = ReaderChapter.State.Loaded(pages)
+                } catch (e: Throwable) {
+                    runCatching { loader?.recycle() }.onFailure { Timber.e(it) }
+                    chapter.pageLoader = null
+                    chapter.state = if (e is CancellationException) ReaderChapter.State.Wait else ReaderChapter.State.Error(e)
+                    throw e
                 }
-
-                chapter.state = ReaderChapter.State.Loaded(pages)
-            } catch (e: Throwable) {
-                chapter.state = ReaderChapter.State.Error(e)
-                throw e
             }
         }
     }

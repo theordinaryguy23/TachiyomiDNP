@@ -63,10 +63,12 @@ internal class DownloadNotifier(
      * Dismiss the downloader's notification. Downloader error notifications use a different id, so
      * those can only be dismissed by the user.
      */
+    @Synchronized
     fun dismiss() {
         context.notificationManager.cancel(Notifications.ID_DOWNLOAD_CHAPTER)
     }
 
+    @Synchronized
     fun setPlaceholder(download: Download?): NotificationCompat.Builder {
         val context = context.localeContext
         with(notification) {
@@ -115,6 +117,7 @@ internal class DownloadNotifier(
      *
      * @param download download object containing download information.
      */
+    @Synchronized
     fun onProgressChange(download: Download) {
         // Create notification
         with(notification) {
@@ -136,10 +139,14 @@ internal class DownloadNotifier(
                 )
             }
 
-            val downloadingProgressText =
-                context.localeContext
-                    .getString(R.string.downloading_progress)
-                    .format(download.downloadedImages, download.pages!!.size)
+            val pageCount = download.pages?.size ?: 0
+            val readyPages = download.downloadedImages
+            val saving = pageCount > 0 && readyPages == pageCount
+            val downloadingProgressText = if (saving) {
+                context.localeContext.getString(R.string.download_status_saving)
+            } else {
+                context.localeContext.getString(R.string.downloading_progress, readyPages, pageCount)
+            }
 
             if (preferences.hideNotificationContent()) {
                 setContentTitle(downloadingProgressText)
@@ -156,7 +163,7 @@ internal class DownloadNotifier(
                 setContentText(downloadingProgressText)
             }
             setStyle(null)
-            setProgress(download.pages!!.size, download.downloadedImages, false)
+            setProgress(pageCount, readyPages, saving || pageCount == 0)
         }
         // Displays the progress bar on notification
         notification.show()
@@ -165,6 +172,7 @@ internal class DownloadNotifier(
     /**
      * Show notification when download is paused.
      */
+    @Synchronized
     fun onDownloadPaused() {
         val context = context.localeContext
         with(notification) {
@@ -202,6 +210,7 @@ internal class DownloadNotifier(
      *
      * @param reason the text to show.
      */
+    @Synchronized
     fun onWarning(reason: String) {
         val context = context.localeContext
         with(notification) {
@@ -258,6 +267,7 @@ internal class DownloadNotifier(
      * @param error string containing error information.
      * @param chapter string containing chapter title.
      */
+    @Synchronized
     fun onError(
         error: String? = null,
         chapter: String? = null,
@@ -268,7 +278,8 @@ internal class DownloadNotifier(
         val context = context.localeContext
         with(notification) {
             setContentTitle(
-                mangaTitle?.plus(": $chapter") ?: context.getString(R.string.download_error),
+                if (preferences.hideNotificationContent()) context.getString(R.string.download_error)
+                else mangaTitle?.plus(": $chapter") ?: context.getString(R.string.download_error),
             )
             setContentText(error ?: context.getString(R.string.could_not_download_unexpected_error))
             setStyle(

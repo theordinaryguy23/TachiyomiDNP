@@ -14,10 +14,6 @@ import eu.kanade.tachiyomi.util.lang.chop
 import eu.kanade.tachiyomi.util.lang.removeArticles
 import eu.kanade.tachiyomi.util.system.isLTR
 import eu.kanade.tachiyomi.util.system.timeSpanFromNow
-import eu.kanade.tachiyomi.util.system.withDefContext
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.runBlocking
 import uy.kohesive.injekt.injectLazy
 import java.util.Locale
 
@@ -54,7 +50,8 @@ class LibraryCategoryAdapter(
     /**
      * The list of manga in this category.
      */
-    private var mangas: List<LibraryItem> = emptyList()
+    private val search = LatestLibraryQuery<LibraryItem>()
+    internal val hasLibraryItems get() = search.hasItems
 
     val libraryListener: LibraryListener? = controller
 
@@ -67,10 +64,8 @@ class LibraryCategoryAdapter(
      * @param list the list to set.
      */
     fun setItems(list: List<LibraryItem>) {
-        // A copy of manga always unfiltered.
-        mangas = list.toList()
-
-        performFilter()
+        // Replace the unfiltered snapshot and invalidate any in-flight query.
+        search.replaceItems(list)
     }
 
     private fun setItemsPerCategoryMap() {
@@ -143,34 +138,36 @@ class LibraryCategoryAdapter(
             }
         }
 
-    private fun performFilter() {
-        runBlocking { performFilterAsync() }
-    }
+    internal fun newFilterRequest(query: String): LatestLibraryQuery.Request<LibraryItem> = search.request(query)
 
-    suspend fun performFilterAsync() {
-        val s = getFilter(String::class.java)
-        setFilter(null)
-        if (s.isNullOrBlank()) {
-            if (mangas.firstOrNull()?.filter?.isNotBlank() == true) {
-                mangas.forEach { it.filter = "" }
-            }
-            updateDataSet(mangas)
-        } else {
-            val filteredManga = withDefContext { mangas.filter { it.filter(s) } }
-            currentCoroutineContext().ensureActive()
-            if (filteredManga.isEmpty() && controller?.presenter?.showAllCategories == false) {
-                val catId = mangas.firstOrNull()?.let { it.header?.catId ?: it.manga.category }
-                val blankItem = catId?.let { controller.presenter.blankItem(it) }
-                updateDataSet(blankItem ?: emptyList())
-            } else {
-                updateDataSet(filteredManga)
-            }
-            if (getFilter(String::class.java) == null) {
-                setFilter(s)
+    /** Runs in a background dispatcher and does not touch adapter/holder state. */
+    internal suspend fun evaluateFilter(request: LatestLibraryQuery.Request<LibraryItem>): List<LibraryItem> {
+        val sourceNames = mutableMapOf<Long, String>()
+        return search.evaluate(request) { item, query ->
+            item.matchesSearch(query) {
+                sourceNames.getOrPut(item.manga.source) { sourceManager.getOrStub(item.manga.source).name }
             }
         }
-        isLongPressDragEnabled = libraryListener?.canDrag() == true && s.isNullOrBlank()
+    }
+
+    /** Main-thread only: publish exactly one current request, including its highlight state. */
+    internal fun publishFilter(request: LatestLibraryQuery.Request<LibraryItem>, matches: List<LibraryItem>): Boolean {
+        if (!search.isCurrent(request)) return false
+        val s = request.query
+        matches.forEach { it.filter = s }
+        // FlexibleAdapter's internal filter is not the source of truth: supply already
+        // filtered items and keep the scrollable "global search" header independent.
+        setFilter(null)
+        if (matches.isEmpty() && s.isNotEmpty() && controller?.presenter?.showAllCategories == false) {
+            val catId = request.items.firstOrNull()?.let { it.header?.catId ?: it.manga.category }
+            val blankItem = catId?.let { controller.presenter.blankItem(it) }
+            updateDataSet(blankItem ?: emptyList())
+        } else {
+            updateDataSet(matches)
+        }
+        isLongPressDragEnabled = libraryListener?.canDrag() == true && s.isEmpty()
         setItemsPerCategoryMap()
+        return true
     }
 
     private fun getFirstLetter(name: String): String {

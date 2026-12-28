@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.download.model.DownloadQueue
+import eu.kanade.tachiyomi.data.download.model.DownloadFailure
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceManager
@@ -78,7 +79,10 @@ class DownloadManager(
      *
      * @param reason an optional reason for being stopped, used to notify the user.
      */
-    fun stopDownloads(reason: String? = null) = downloader.stop(reason)
+    fun stopDownloads(reason: String? = null, pausedFor: Downloader.PauseReason? = null) = downloader.stop(reason, pausedFor)
+
+    val pauseReason: Downloader.PauseReason?
+        get() = downloader.pauseReason
 
     /**
      * Tells the downloader to pause downloads.
@@ -101,14 +105,18 @@ class DownloadManager(
 
     fun startDownloadNow(chapter: Chapter) {
         val download = downloader.queue.find { it.chapter.id == chapter.id } ?: return
+        if (download.status == Download.State.ERROR) {
+            download.clearFailure()
+            download.status = Download.State.QUEUE
+        }
         val queue = downloader.queue.toMutableList()
         queue.remove(download)
         queue.add(0, download)
         reorderQueue(queue)
         if (isPaused()) {
             if (DownloadJob.isRunning(context)) {
-                downloader.start()
-                DownloadJob.callListeners(true, this)
+                val started = downloader.start(retryFailed = false)
+                DownloadJob.callListeners(started, this)
             } else {
                 DownloadJob.start(context)
             }
@@ -127,18 +135,23 @@ class DownloadManager(
             downloader.queue.clear()
             return
         }
+        val failures = downloads.filter { it.status == Download.State.ERROR }
+            .associateWith { it.failure ?: DownloadFailure.UNKNOWN }
         downloader.pause()
         downloader.queue.clear()
         downloader.queue.addAll(downloads)
+        failures.forEach { (download, failure) -> download.markFailed(failure) }
         if (!wasPaused) {
-            downloader.start()
-            DownloadJob.callListeners(true, this)
+            val started = downloader.start(retryFailed = false)
+            DownloadJob.callListeners(started, this)
         }
     }
 
     fun isPaused() = !downloader.isRunning
 
     fun hasQueue() = downloader.queue.isNotEmpty()
+
+    fun retryFailed(download: Download): Boolean = downloader.retryFailed(download)
 
     /**
      * Tells the downloader to enqueue the given list of chapters.
@@ -269,8 +282,8 @@ class DownloadManager(
             downloader.pause()
             downloader.queue.remove(filteredChapters)
             if (!wasPaused && downloader.queue.isNotEmpty()) {
-                downloader.start()
-                DownloadJob.callListeners(true)
+                val started = downloader.start(retryFailed = false)
+                DownloadJob.callListeners(started)
             } else if (downloader.queue.isEmpty() && DownloadJob.isRunning(context)) {
                 DownloadJob.callListeners(false)
                 DownloadJob.stop(context)

@@ -4,7 +4,7 @@
 set -euo pipefail
 if [[ "${1:-}" != --approved-release || $# -ne 2 ]]; then
     echo "Usage: $0 --approved-release vX.Y.Z" >&2
-    echo "Run only after candidate review and the physical-device QA checklist in docs/RELEASE_QA.md." >&2
+    echo "Run only after candidate review and all automated QA gates in docs/RELEASE_QA.md." >&2
     exit 2
 fi
 tag="$2"

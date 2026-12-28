@@ -1022,6 +1022,30 @@
     <string name="download_notifier_split_page_not_found">Page %d not found while splitting</string>
     <string name="download_notifier_split_failed">Couldn\'t split downloaded image</string>
 
+    <string name="download_status_queued">Queued</string>
+    <string name="download_status_paused">Paused — resume checks saved pages before retrying</string>
+    <string name="download_status_paused_reason">Paused: %1$s</string>
+    <string name="download_status_preparing">Preparing chapter…</string>
+    <string name="download_status_saving">Verifying and saving chapter…</string>
+    <string name="download_status_failed">Failed: %1$s</string>
+    <string name="download_validated_pages">%1$d/%2$d</string>
+    <string name="download_validated_pages_description">%1$d of %2$d pages verified</string>
+    <string name="download_queue_summary">%1$d pending · %2$d failed</string>
+    <string name="download_queue_empty">No chapters in the download queue</string>
+    <string name="download_retry_failed">Retry failed</string>
+    <string name="download_resume_retry">Resume and retry</string>
+    <string name="download_retry_one">Retry this chapter</string>
+    <string name="download_row_menu_description">Download options for %1$s</string>
+    <string name="download_failure_pages">Some pages could not be retrieved. Retry when the source is available.</string>
+    <string name="download_failure_save">Could not verify or save the chapter. Check storage, then retry.</string>
+    <string name="download_failure_network">Network error. Check the connection, then retry.</string>
+    <string name="download_failure_http">The source returned an error. Check source availability before retrying.</string>
+    <string name="download_failure_access">The source denied access. Open the source and check access before retrying.</string>
+    <string name="download_failure_rate_limit">The source is limiting requests. Wait before retrying.</string>
+    <string name="download_failure_verify">The source requires verification. Open the source in WebView, complete its verification, then retry.</string>
+    <string name="download_failure_permission">Storage access required. Check the file access permission.</string>
+    <string name="download_failure_interrupted">Download interrupted. Resume to retry.</string>
+
     <!-- Download Notification -->
     <string name="could_not_download_unexpected_error">Could not download chapter due to unexpected error</string>
     <string name="no_wifi_connection">No Wi-Fi connection available</string>

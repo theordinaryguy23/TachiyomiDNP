@@ -1,6 +1,29 @@
 # Changelog
 
-## v1.9.7 (release candidate; not yet published)
+## v1.9.8
+
+### Reader and library performance
+- Coalesce duplicate page requests, prioritize visible pages and adapt speculative preloading to memory/network conditions. Keep the original display resolution; bound auxiliary preview processing and keep costly Webtoon transforms off the UI thread.
+- Serialize chapter loading, ignore stale rapid-switch completions and preserve the visible chapter's reading progress.
+- Make library search cancellable and generation-safe with debounced background filtering; coalesce refreshes, index manual category sort order and batch tracker reads. No new database migration is required.
+
+### Source Health Center
+- View the last catalogue request status per installed online source, including verification required, blocked, rate-limited, network errors and healthy results.
+- Explicitly check one source or open visible WebView where verification is required. The screen does not automatically probe sources, rotate cookies, or solve challenges.
+- Copy an aggregate redacted diagnostic summary. Incognito requests are excluded; health observations remain session-local.
+
+### Download experience
+- Distinguish queued, paused, preparation, transfer, saving and failed states with actionable localized explanations.
+- Retry failed chapters explicitly and display bounded live per-chapter progress without rebuilding the whole queue for each byte update.
+- Preserve the v1.9.7 integrity and validated archive-finalization safeguards.
+
+### Interface and QA
+- Settings search now clearly shows loading, query prompt, results, empty and retry states. Improved accessible shared empty views and action touch targets.
+- English and Indonesian labels for new features.
+- Comparative lint, signed APK identity and in-place upgrade pinned to published v1.9.7; new tests for a 5,000-title library, rapid chapter switches, download failure/cancel and source health. The debug emulator also validates a seeded library, chapter progress, history and settings search navigation.
+- Android only; Koma and historical releases are unchanged.
+
+## v1.9.7
 
 ### Stability, data safety and security
 - **Source reliability**: Recognize official challenge responses and distinguish source errors from empty results; keep configured User-Agent and cookies stable. Verification now uses the visible source WebView when needed, followed by an explicit retry. Bound HTTP 429 retries and respect Retry-After; cancel stale search work and allow retries for individual failed sources.
@@ -8,7 +31,7 @@
 - **Extension and app updates**: Verify package/version/signing identity, bound and reconcile installer operations, reject stale callbacks, and retain the installed private extension if an update cannot be committed. Preserve platform approval; on devices where the normal installer is unavailable, choose a supported installer explicitly. Stage app update APKs in private storage before verified installation.
 - **Downloads and reader**: Verify completed pages and CBZ structure before marking chapters downloaded or deleting staging data; retain valid pages on failure. Isolate chapter history by database ID, serialize reader settings writes, and make selected Manga Details operations asynchronous. Record successful library updates only after completion.
 - **Security**: Restrict shared-file provider roots, enable Safe Browsing, isolate authenticated HTTPS clients from source cookies, and restrict WebView private headers to the intended origin. No automatic challenge solving or cookie-rotation loop.
-- **Scope**: This is a release candidate; hardware-specific installer, storage, backup/restore, and full upgrade compatibility remain release gates documented in `docs/RELEASE_QA.md`.
+- **Scope**: Released 2026-12-29 (WIB) after all five CI jobs passed; the maintainer reported no device issues. Hardware-specific behavior remains subject to the device coverage documented in `docs/RELEASE_QA.md`.
 
 ### Android-only repository and release QA
 - Retired the experimental non-Android application module and its CI workflow; retained the common Kotlin domain/search module used by Android. Existing releases and history are unchanged.

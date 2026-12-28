@@ -21,6 +21,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.databinding.ReaderErrorBinding
 import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.ui.reader.loader.ReaderImageBudget
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.settings.ReaderBackgroundColor
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderErrorView
@@ -40,10 +41,12 @@ import eu.kanade.tachiyomi.util.system.withUIContext
 import eu.kanade.tachiyomi.util.view.backgroundColor
 import eu.kanade.tachiyomi.util.view.isVisibleOnScreen
 import eu.kanade.tachiyomi.widget.ViewPagerAdapter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Dispatchers.Default
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -193,6 +196,7 @@ class PagerPageHolder(
         cancelLoadJob(2)
         cancelReadImageHeader()
         (pageView as? SubsamplingScaleImageView)?.setOnImageEventListener(null)
+        recycle()
     }
 
     /**
@@ -493,64 +497,81 @@ class PagerPageHolder(
 
         cancelReadImageHeader()
 
+        val bgColor = ReaderBackgroundColor.fromPreference(viewer.config.readerTheme)
+        val bgType = getBGType(viewer.config.readerTheme, context)
+        val cachedBackground = page.bg?.takeIf { page.bgType == bgType }
+        val streamFn = page.stream ?: return
+        val streamFn2 = extraPage?.stream
+
         readImageHeaderJob =
             scope.launchIO {
-                val streamFn = page.stream ?: return@launchIO
-                val streamFn2 = extraPage?.stream
-
+                var primary: InputStream? = null
+                var secondary: InputStream? = null
                 var openStream: InputStream? = null
+                var displayStream: InputStream? = null
                 try {
-                    val stream = streamFn().buffered(16)
-
-                    val stream2 = streamFn2?.invoke()?.buffered(16)
-                    openStream = this@PagerPageHolder.mergeOrSplitPages(stream, stream2)
-                    val isAnimated =
-                        ImageUtil.isAnimatedAndSupported(stream) ||
-                            (stream2?.let { ImageUtil.isAnimatedAndSupported(stream2) } ?: false)
-                    withUIContext {
-                        val bgColor = ReaderBackgroundColor.fromPreference(viewer.config.readerTheme)
-                        if (!isAnimated) {
-                            if (bgColor.isSmartColor) {
-                                val bgType = getBGType(viewer.config.readerTheme, context)
-                                if (page.bg != null && page.bgType == bgType) {
-                                    setImage(openStream, false, imageConfig)
-                                    pageView?.background = page.bg
-                                }
-                                // if the user switches to automatic when pages are already cached, the bg needs to be loaded
-                                else {
-                                    val bytesArray = openStream.readBytes()
-                                    val bytesStream = bytesArray.inputStream()
-                                    setImage(bytesStream, false, imageConfig)
-                                    closeStreams(bytesStream)
-
-                                    try {
-                                        pageView?.background = setBG(bytesArray)
-                                    } catch (e: Exception) {
-                                        Timber.e(e.localizedMessage)
-                                        pageView?.background = ColorDrawable(Color.WHITE)
-                                    } finally {
-                                        page.bg = pageView?.background
-                                        page.bgType = bgType
-                                    }
-                                }
-                            } else {
-                                setImage(openStream, false, imageConfig)
+                    val stream = streamFn().buffered(32).also { primary = it }
+                    val stream2 = streamFn2?.invoke()?.buffered(32).also { secondary = it }
+                    val prepared = this@PagerPageHolder.mergeOrSplitPages(stream, stream2)
+                    openStream = prepared
+                    val isAnimated = ImageUtil.isAnimatedAndSupported(prepared)
+                    if (isAnimated) {
+                        // Coil requires encoded bytes; never read them on Main.
+                        val animation = prepared.readBytes()
+                        withUIContext {
+                            setAnimatedImageData(animation, imageConfig)
+                            if (bgColor.isSmartColor && page.bg != null) pageView?.background = page.bg
+                        }
+                    } else {
+                        var background = cachedBackground
+                        val image = if (bgColor.isSmartColor && background == null) {
+                            // Original data goes to tiled display. Only the auxiliary background
+                            // sample is downsampled, off Main.
+                            val bytes = prepared.readBytes()
+                            background = try {
+                                setBG(bytes)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Timber.e(e)
+                                ColorDrawable(Color.WHITE)
                             }
+                            bytes.inputStream()
                         } else {
-                            setImage(openStream, true, imageConfig)
-                            if (bgColor.isSmartColor && page.bg != null) {
-                                pageView?.background = page.bg
+                            prepared
+                        }
+                        displayStream = image
+                        withUIContext {
+                            setImage(image, imageConfig)
+                            if (bgColor.isSmartColor && background != null) {
+                                pageView?.background = background
+                                page.bg = background
+                                page.bgType = bgType
                             }
                         }
+                        // Keep only the tiled decoder's input; close auxiliary archive streams.
+                        listOf(primary, secondary, openStream).filter { it !== image }.forEach { extraStream ->
+                            runCatching { extraStream?.close() }
+                        }
+                        primary = null
+                        secondary = null
+                        openStream = null
+                        awaitCancellation()
                     }
-                } catch (_: Exception) {
-                    try {
-                        openStream?.let { closeStreams(it) }
-                    } catch (_: Exception) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.e(e)
+                    withUIContext { setError() }
+                } finally {
+                    // IO dispatcher; close even when canceled during stream/header preparation.
+                    listOf(displayStream, openStream, primary, secondary).forEach { stream ->
+                        runCatching { stream?.close() }
                     }
                 }
             }
     }
+
 
     private val imageConfig: Config
         get() =
@@ -585,11 +606,15 @@ class PagerPageHolder(
     private suspend fun setBG(bytesArray: ByteArray): Drawable =
         withContext(Default) {
             val preferences by injectLazy<PreferencesHelper>()
-            val bitmap = BitmapFactory.decodeByteArray(
-                bytesArray,
-                0,
-                bytesArray.size,
-            )
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytesArray, 0, bytesArray.size, options)
+            val bitmap = if (options.outWidth > 0 && options.outHeight > 0) {
+                options.inSampleSize = ReaderImageBudget.previewSampleSize(options.outWidth, options.outHeight)
+                options.inJustDecodeBounds = false
+                BitmapFactory.decodeByteArray(bytesArray, 0, bytesArray.size, options)
+            } else {
+                null
+            }
             try {
                 ImageUtil.autoSetBackground(
                     bitmap,

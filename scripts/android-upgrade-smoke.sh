@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CI-only smoke on a clean, temporary Android 35 emulator. The debug variant
-# also checks a private-data sentinel survives the actual package upgrade.
+# also requires private-data sentinel and real library fixture survival.
 set -euo pipefail
 baseline="${1:?Usage: android-upgrade-smoke.sh baseline.apk candidate.apk debug|release}"
 candidate="${2:?Usage: android-upgrade-smoke.sh baseline.apk candidate.apk debug|release}"
@@ -21,14 +21,27 @@ export ANDROID_AVD_HOME="$logs/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 [[ -r /dev/kvm && -w /dev/kvm ]] || { echo 'KVM unavailable; cannot verify emulator smoke' >&2; exit 2; }
 image='system-images;android-35;google_apis;x86_64'
+# Do not let ADB fall back to a physical device or an unrelated emulator.
+# Fail rather than interfere with an existing occupant of our emulator port.
+export ANDROID_SERIAL=emulator-5554
+adb start-server
+device_list="$(adb devices)"
+if awk '$1 == "emulator-5554" { found=1 } END { exit !found }' <<< "$device_list"; then
+    echo 'Refusing to use an already connected emulator at port 5554' >&2
+    exit 1
+fi
 sdkmanager --install "$image"
 printf 'no\n' | avdmanager create avd --force --name tachi-upgrade -k "$image"
 # The CI emulator must not sign in to accounts or query real content sources.
-emulator -avd tachi-upgrade -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect >"$logs/emulator.log" 2>&1 &
+emulator -avd tachi-upgrade -port 5554 -no-window -no-snapshot -no-boot-anim -no-audio -gpu swiftshader_indirect >"$logs/emulator.log" 2>&1 &
 emu_pid=$!
 cleanup() {
-    adb logcat -d >"$logs/logcat.log" 2>/dev/null || true
-    adb emu kill >/dev/null 2>&1 || true
+    # The serial is pinned above. Verify this run still owns its emulator
+    # process before using a console command that powers off the emulator.
+    if kill -0 "$emu_pid" 2>/dev/null; then
+        adb logcat -d >"$logs/logcat.log" 2>/dev/null || true
+        adb emu kill >/dev/null 2>&1 || true
+    fi
     kill "$emu_pid" 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -42,6 +55,11 @@ for ((attempt=0; attempt<150; attempt++)); do
     sleep 2
 done
 [[ "$ready" == true ]] || { echo 'Emulator did not finish booting' >&2; exit 1; }
+[[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" == 1 ||
+   "$(adb shell getprop ro.boot.qemu | tr -d '\r')" == 1 ]] || {
+    echo 'Refusing to run offline-install or fixture commands on a non-emulator' >&2
+    exit 1
+}
 adb shell input keyevent 82
 adb shell svc wifi disable
 adb shell svc data disable
@@ -77,11 +95,40 @@ launch() {
 }
 
 install "$baseline"
-verify_version 125
+verify_version 126
 launch baseline
 adb shell am force-stop "$package"
 if [[ "$mode" == debug ]]; then
-    adb shell "run-as $package sh -c 'mkdir -p files && echo tachi-v197-upgrade-check > files/ci-upgrade-sentinel'"
+    adb shell "run-as $package sh -c 'mkdir -p files && echo tachi-v198-upgrade-check > files/ci-upgrade-sentinel'"
+    # Only the disposable debuggable CI app is seeded; release app data remains inaccessible.
+    # Preserve a WAL snapshot if present and let SQLite checkpoint it before installing the fixture.
+    snapshot_db() {
+        local target="$1"
+        rm -f "$target-wal" "$target-shm"
+        # shell -T uses the shell protocol without PTY conversion and preserves
+        # the remote command exit status, unlike legacy exec-out.
+        adb shell -T run-as "$package" cat databases/tachiyomi.db >"$target"
+        [[ -s "$target" ]]
+        if adb shell run-as "$package" test -s databases/tachiyomi.db-wal; then
+            adb shell -T run-as "$package" cat databases/tachiyomi.db-wal >"$target-wal"
+            [[ -s "$target-wal" ]]
+        fi
+    }
+    snapshot_db "$logs/baseline-fixture.db"
+    python3 "$repo/scripts/upgrade-library-fixture.py" seed "$logs/baseline-fixture.db" | tee "$logs/fixture-before.log"
+    # Stream into an app-private staging file rather than relying on the
+    # run-as SELinux domain's ability to traverse /data/local/tmp.
+    adb shell -T "run-as $package sh -c 'umask 077 && cat > databases/ci-fixture.db'" <"$logs/baseline-fixture.db"
+    expected_fixture_hash="$(sha256sum "$logs/baseline-fixture.db" | cut -d' ' -f1)"
+    actual_fixture_hash="$(adb shell run-as "$package" sha256sum databases/ci-fixture.db | cut -d' ' -f1)"
+    [[ "$expected_fixture_hash" == "$actual_fixture_hash" ]]
+    # The app is force-stopped and the staging DB is checkpointed. Replace
+    # only after verifying the streamed bytes; old WAL files are obsolete.
+    adb shell "run-as $package sh -c 'rm -f databases/tachiyomi.db-wal databases/tachiyomi.db-shm && mv -f databases/ci-fixture.db databases/tachiyomi.db'"
+    launch baseline-fixture
+    adb shell am force-stop "$package"
+    snapshot_db "$logs/baseline-readback.db"
+    python3 "$repo/scripts/upgrade-library-fixture.py" verify "$logs/baseline-readback.db" | tee "$logs/fixture-baseline.log"
 fi
 
 # No uninstall, clear-data, or downgrade flag: this must be an in-place upgrade.
@@ -90,6 +137,11 @@ verify_version "$candidate_code"
 launch candidate
 if [[ "$mode" == debug ]]; then
     sentinel="$(adb shell run-as "$package" cat files/ci-upgrade-sentinel | tr -d '\r')"
-    [[ "$sentinel" == 'tachi-v197-upgrade-check' ]] || { echo 'Private data sentinel missing' >&2; exit 1; }
+    [[ "$sentinel" == 'tachi-v198-upgrade-check' ]] || { echo 'Private data sentinel missing' >&2; exit 1; }
+    adb shell am force-stop "$package"
+    snapshot_db "$logs/candidate-readback.db"
+    python3 "$repo/scripts/upgrade-library-fixture.py" verify "$logs/candidate-readback.db" | tee "$logs/fixture-after.log"
+    launch candidate-settings-ui
+    python3 "$repo/scripts/settings-search-ui-smoke.py" --output "$logs/settings-search" | tee "$logs/settings-search.log"
 fi
 printf 'PASS: %s baseline and candidate launched after in-place Android 35 upgrade.\n' "$mode"

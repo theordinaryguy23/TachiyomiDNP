@@ -83,11 +83,11 @@ class DownloadJob(
             if (isOnline()) {
                 val noWifi = preferences.downloadOnlyOverWifi() && !isConnectedToWifi()
                 if (noWifi) {
-                    downloadManager.stopDownloads(applicationContext.getString(R.string.no_wifi_connection))
+                    downloadManager.stopDownloads(applicationContext.getString(R.string.no_wifi_connection), Downloader.PauseReason.WIFI_REQUIRED)
                 }
                 !noWifi
             } else {
-                downloadManager.stopDownloads(applicationContext.getString(R.string.no_network_connection))
+                downloadManager.stopDownloads(applicationContext.getString(R.string.no_network_connection), Downloader.PauseReason.OFFLINE)
                 false
             }
         }

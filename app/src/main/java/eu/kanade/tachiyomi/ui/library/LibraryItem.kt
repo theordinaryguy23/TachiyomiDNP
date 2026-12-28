@@ -153,53 +153,32 @@ class LibraryItem(
      * @param constraint the query to apply.
      * @return true if the manga should be included, false otherwise.
      */
-    override fun filter(constraint: String): Boolean {
-        filter = constraint
-        if (manga.isBlank() && manga.title.isBlank()) {
-            return constraint.isEmpty()
-        }
-        val sourceName by lazy { sourceManager.getOrStub(manga.source).name }
-        return manga.title.contains(constraint, true) ||
-            (manga.author?.contains(constraint, true) ?: false) ||
-            (manga.artist?.contains(constraint, true) ?: false) ||
-            sourceName.contains(constraint, true) ||
-            if (constraint.contains(",")) {
-                val genres = manga.genre?.split(", ")
-                constraint.split(",").all { containsGenre(it.trim(), genres) }
-            } else {
-                containsGenre(constraint, manga.genre?.split(", "))
-            }
-    }
+    override fun filter(constraint: String): Boolean =
+        matchesSearch(LibrarySearchQuery(constraint)) { sourceManager.getOrStub(manga.source).name }
 
-    private fun containsGenre(
-        tag: String,
-        genres: List<String>?,
-    ): Boolean {
-        if (tag.trim().isEmpty()) return true
-        context ?: return false
-        val seriesType by lazy { manga.seriesType(context, sourceManager) }
-        return if (tag.startsWith("-")) {
-            val realTag = tag.substringAfter("-")
-            genres?.find {
-                it.trim().equals(realTag, ignoreCase = true) || seriesType.equals(realTag, true)
-            } == null
-        } else {
-            genres?.find {
-                it.trim().equals(tag, ignoreCase = true) || seriesType.equals(tag, true)
-            } != null
-        }
-    }
+    // Worker-side matching must not mutate the shared highlight used by visible holders.
+    internal fun matchesSearch(query: LibrarySearchQuery, sourceName: () -> String): Boolean =
+        query.matches(
+            title = manga.title,
+            author = manga.author,
+            artist = manga.artist,
+            isBlankPlaceholder = manga.isBlank(),
+            sourceName = sourceName,
+            genre = { manga.genre },
+            seriesType = context?.let { ctx -> { manga.seriesType(ctx, sourceManager) } },
+        )
 
     override fun equals(other: Any?): Boolean {
         if (other is LibraryItem) {
-            return manga.id == other.manga.id && manga.category == other.manga.category
+            // Use the same category identity in the equality and hash code, including dynamic groups.
+            return manga.id == other.manga.id && header?.catId == other.header?.catId
         }
         return false
     }
 
     override fun hashCode(): Int {
-        var result = manga.id!!.hashCode()
-        result = 31 * result + (header?.hashCode() ?: 0)
+        var result = manga.id?.hashCode() ?: 0
+        result = 31 * result + (header?.catId ?: 0)
         return result
     }
 

@@ -17,6 +17,7 @@ import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import eu.kanade.tachiyomi.databinding.ReaderErrorBinding
 import eu.kanade.tachiyomi.source.model.Page
+import eu.kanade.tachiyomi.ui.reader.loader.ReaderImageBudget
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderErrorView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
@@ -24,15 +25,19 @@ import eu.kanade.tachiyomi.util.system.ImageUtil
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.withIOContext
-import eu.kanade.tachiyomi.util.system.withUIContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
-import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import timber.log.Timber
-import java.io.BufferedInputStream
 import java.io.InputStream
 
 /**
@@ -240,55 +245,84 @@ class WebtoonPageHolder(
 
         val streamFn = page?.stream ?: return
 
-        val (openStream, isAnimated) =
-            try {
-                withIOContext {
-                    val stream = streamFn().buffered(16)
-                    val openStream = process(stream)
-
-                    val isAnimated = ImageUtil.isAnimatedAndSupported(stream)
-                    Pair(openStream, isAnimated)
+        val splitPages = viewer.config.splitPages
+        val invertDoublePages = viewer.config.invertDoublePages
+        val hasMargins = viewer.hasMargins
+        var sourceStream: InputStream? = null
+        var displayStream: InputStream? = null
+        try {
+            val animation = withIOContext {
+                // A disposable preflight stream avoids caching the whole compressed page only
+                // to check its width. Close it before another archive stream is opened.
+                var probeAnimated = false
+                var dimensions: Pair<Int, Int>? = null
+                if (splitPages) {
+                    streamFn().buffered(32).use { probe ->
+                        probeAnimated = ImageUtil.isAnimatedAndSupported(probe)
+                        if (!probeAnimated) dimensions = ImageUtil.imageDimensions(probe)
+                    }
                 }
-            } catch (e: Exception) {
-                Timber.e(e)
-                setError()
-                return
-            }
-        withUIContext {
-            frame.setImage(
-                openStream,
-                isAnimated,
-                ReaderPageImageView.Config(
-                    zoomDuration = viewer.config.doubleTapAnimDuration,
-                    minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_FIT_WIDTH,
-                    cropBorders =
-                        viewer.config.run {
-                            if (viewer.hasMargins) {
-                                verticalCropBorders
-                            } else {
-                                webtoonCropBorders
+                val size = dimensions
+                val gap = if (hasMargins) 15.dpToPx else 0
+                val canStack = size != null && ReaderImageBudget.canStackSpread(
+                    size.first, size.second, gap, Runtime.getRuntime().maxMemory(),
+                )
+                if (canStack) {
+                    // Acquire before opening RAR's single-writer extraction pipe to avoid
+                    // deadlocking two holders. Only one full-size transform is active.
+                    val stacked = spreadTransforms.withPermit {
+                        streamFn().use { original ->
+                            try {
+                                ImageUtil.splitAndStackBitmap(original, invertDoublePages, hasMargins)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Timber.e(e)
+                                null
                             }
-                        },
-                ),
+                        }
+                    }
+                    displayStream = stacked ?: streamFn().buffered(32)
+                    null
+                } else {
+                    // Oversized spreads are shown intact at original resolution, without a
+                    // second full bitmap allocation. Normal static pages use tiled decoding.
+                    val original = streamFn().buffered(32).also { sourceStream = it }
+                    val isAnimated = if (splitPages) probeAnimated else ImageUtil.isAnimatedAndSupported(original)
+                    if (isAnimated) {
+                        original.use { it.readBytes() }
+                    } else {
+                        displayStream = original
+                        null
+                    }
+                }
+            }
+            val config = ReaderPageImageView.Config(
+                zoomDuration = viewer.config.doubleTapAnimDuration,
+                minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_FIT_WIDTH,
+                cropBorders = if (hasMargins) viewer.config.verticalCropBorders else viewer.config.webtoonCropBorders,
             )
-        }
-        // Suspend the coroutine to close the input stream only when the WebtoonPageHolder is recycled
-        suspendCancellableCoroutine<Nothing> { continuation ->
-            continuation.invokeOnCancellation { openStream.close() }
+            if (animation != null) {
+                frame.setAnimatedImageData(animation, config)
+            } else {
+                frame.setImage(checkNotNull(displayStream), config)
+                awaitCancellation()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e)
+            setError()
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) {
+                runCatching { displayStream?.close() }
+                if (sourceStream !== displayStream) runCatching { sourceStream?.close() }
+            }
         }
     }
 
-    private fun process(imageStream: BufferedInputStream): InputStream {
-        if (!viewer.config.splitPages) {
-            return imageStream
-        }
-
-        val isDoublePage = ImageUtil.isWideImage(imageStream)
-        if (!isDoublePage) {
-            return imageStream
-        }
-
-        return ImageUtil.splitAndStackBitmap(imageStream, viewer.config.invertDoublePages, viewer.hasMargins)
+    private companion object {
+        val spreadTransforms = Semaphore(1)
     }
 
     /**

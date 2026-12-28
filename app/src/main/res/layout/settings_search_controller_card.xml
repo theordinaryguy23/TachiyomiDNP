@@ -6,6 +6,9 @@
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackground"
     android:orientation="vertical"
+    android:minHeight="48dp"
+    android:focusable="true"
+    android:gravity="center_vertical"
     android:padding="16dp">
 
     <TextView
@@ -26,8 +29,6 @@
         style="?textAppearanceCaption"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:maxLines="1"
         tools:text="Location" />
 
 </LinearLayout>

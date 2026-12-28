@@ -37,7 +37,7 @@ class LibraryHeaderItem(
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other is LibraryHeaderItem) {
-            return category.id == other.category.id
+            return catId == other.catId
         }
         return false
     }
@@ -46,5 +46,5 @@ class LibraryHeaderItem(
 
     override fun isSelectable(): Boolean = false
 
-    override fun hashCode(): Int = (category.id ?: 0L).hashCode()
+    override fun hashCode(): Int = catId.hashCode()
 }

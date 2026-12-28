@@ -29,8 +29,8 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.manga.chapter.ChapterItem
 import eu.kanade.tachiyomi.ui.reader.chapter.ReaderChapterItem
 import eu.kanade.tachiyomi.ui.reader.loader.ChapterLoader
+import eu.kanade.tachiyomi.ui.reader.loader.ChapterSelectionGate
 import eu.kanade.tachiyomi.ui.reader.loader.DownloadPageLoader
-import eu.kanade.tachiyomi.ui.reader.loader.HttpPageLoader
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
@@ -139,6 +139,14 @@ class ReaderViewModel(
      */
     private var finished = false
     private var chapterToDownload: Download? = null
+    private val chapterSelections = ChapterSelectionGate()
+    private var automaticTransition: Job? = null
+    private var automaticTarget: ReaderChapter? = null
+    private val preloadingChapters = mutableSetOf<ReaderChapter>()
+
+    // The displayed page may already belong to an adjacent chapter before the model switches.
+    // Persist this chapter's progress even if the user rapidly reverses direction or exits.
+    private var displayedChapter: ReaderChapter? = null
 
     /**
      * Chapter list for the active manga. It's retrieved lazily and should be accessed for the first
@@ -192,11 +200,13 @@ class ReaderViewModel(
     fun onBackPressed() {
         if (finished) return
         finished = true
+        chapterSelections.invalidate()
+        automaticTransition?.cancel()
         deletePendingChapters()
         val currentChapters = state.value.viewerChapters
         if (currentChapters != null) {
             currentChapters.unref()
-            saveReadingProgress(currentChapters.currChapter)
+            saveReadingProgress(displayedChapter ?: currentChapters.currChapter)
             chapterToDownload?.let {
                 downloadManager.addDownloadsToStartOfQueue(listOf(it))
             }
@@ -208,7 +218,7 @@ class ReaderViewModel(
      * to persist the current progress of the active chapter.
      */
     fun onSaveInstanceState() {
-        val currentChapter = getCurrentChapter() ?: return
+        val currentChapter = displayedChapter ?: getCurrentChapter() ?: return
         saveReadingProgress(currentChapter)
     }
 
@@ -247,8 +257,8 @@ class ReaderViewModel(
                     val context = Injekt.get<Application>()
                     loader = ChapterLoader(context, downloadManager, downloadProvider, manga, source)
 
-                    loadChapter(loader!!, chapterList.first { chapterId == it.chapter.id })
-                    Result.success(true)
+                    val loaded = loadChapter(loader!!, chapterList.first { chapterId == it.chapter.id }, chapterSelections.begin())
+                    Result.success(loaded != null)
                 } else {
                     // Unlikely but okay
                     Result.success(false)
@@ -376,77 +386,89 @@ class ReaderViewModel(
      * Called when the user changed to the given [chapter] when changing pages from the viewer.
      * It's used only to set this chapter as active.
      */
-    private suspend fun loadNewChapter(chapter: ReaderChapter) {
+    private suspend fun loadNewChapter(chapter: ReaderChapter, ticket: Long) {
         val loader = loader ?: return
-
         Timber.d("Loading ${chapter.chapter.url}")
-
-        withIOContext {
-            try {
-                loadChapter(loader, chapter)
-            } catch (e: Throwable) {
-                if (e is CancellationException) {
-                    throw e
-                }
-                Timber.e(e)
-            }
+        try {
+            loadChapter(loader, chapter, ticket)
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+            Timber.e(e)
         }
     }
 
     /**
-     * Loads the given [chapter] with this [loader] and updates the currently active chapters.
-     * Callers must handle errors.
+     * Retain the canonical chapter while loading and publish only the newest selection.
+     * A canceled/stale load releases its temporary reference instead of restoring old UI.
      */
     private suspend fun loadChapter(
         loader: ChapterLoader,
-        chapter: ReaderChapter,
-    ): ViewerChapters {
-        loader.loadChapter(chapter)
-
-        val chapterPos = chapterList.indexOf(chapter)
-        val newChapters =
-            ViewerChapters(
+        requested: ReaderChapter,
+        ticket: Long,
+    ): ViewerChapters? {
+        val chapter = withIOContext {
+            chapterList.firstOrNull { it.chapter.id == requested.chapter.id }
+                ?: state.value.viewerChapters?.let { chapters ->
+                    listOfNotNull(chapters.currChapter, chapters.prevChapter, chapters.nextChapter)
+                        .firstOrNull { it.chapter.id == requested.chapter.id }
+                }
+                ?: requested
+        }
+        var retained = false
+        try {
+            withUIContext {
+                if (!finished && chapterSelections.isCurrent(ticket)) {
+                    chapter.ref()
+                    retained = true
+                }
+            }
+            if (!retained) return null
+            loader.loadChapter(chapter)
+            val chapterPos = chapterList.indexOfFirst { it === chapter }
+            val newChapters = ViewerChapters(
                 chapter,
                 chapterList.getOrNull(chapterPos - 1),
                 chapterList.getOrNull(chapterPos + 1),
             )
+            return withUIContext {
+                if (finished || !chapterSelections.isCurrent(ticket)) return@withUIContext null
 
-        withUIContext {
-            mutableState.update {
-                // Add new references first to avoid unnecessary recycling
-                newChapters.ref()
-                it.viewerChapters?.unref()
-
+                // MutableStateFlow.update may retry its lambda; mutate refs only once on Main.
+                val oldChapters = mutableState.value.viewerChapters
                 chapterToDownload = deleteChapterFromDownloadQueue(newChapters.currChapter)
-                it.copy(viewerChapters = newChapters)
+                newChapters.ref()
+                oldChapters?.unref()
+                if (displayedChapter == null) displayedChapter = chapter
+                mutableState.update { it.copy(viewerChapters = newChapters) }
+                newChapters
             }
+        } finally {
+            if (retained) withContext(NonCancellable + Dispatchers.Main.immediate) { chapter.unref() }
         }
-        return newChapters
     }
 
-    /**
-     * Called when the user is going to load the prev/next chapter through the menu button.
-     */
+    /** Explicit next/previous/chapter-list selection takes precedence over speculation. */
     suspend fun loadChapter(chapter: ReaderChapter): Int? {
-        val loader = loader ?: return -1
-
+        val loader = loader ?: return null
+        automaticTransition?.cancel()
+        automaticTarget = null
+        val ticket = chapterSelections.begin()
         Timber.d("Loading adjacent ${chapter.chapter.url}")
-        var lastPage: Int? = if (chapter.chapter.pages_left <= 1) 0 else chapter.chapter.last_page_read
         mutableState.update { it.copy(isLoadingAdjacentChapter = true) }
-        try {
-            withIOContext {
-                loadChapter(loader, chapter)
-            }
+        return try {
+            val loaded = loadChapter(loader, chapter, ticket) ?: return null
+            if (!chapterSelections.isCurrent(ticket)) return null
+            val actual = loaded.currChapter.chapter
+            if (actual.pages_left <= 1) 0 else actual.last_page_read
         } catch (e: Throwable) {
-            if (e is CancellationException) {
-                throw e
-            }
+            if (e is CancellationException) throw e
             Timber.e(e)
-            lastPage = null
+            null
         } finally {
-            mutableState.update { it.copy(isLoadingAdjacentChapter = false) }
+            if (chapterSelections.isCurrent(ticket)) {
+                mutableState.update { it.copy(isLoadingAdjacentChapter = false) }
+            }
         }
-        return lastPage
     }
 
     fun toggleBookmark(chapter: Chapter) {
@@ -459,33 +481,38 @@ class ReaderViewModel(
      * that the user doesn't have to wait too long to continue reading.
      */
     private suspend fun preload(chapter: ReaderChapter) {
-        if (chapter.pageLoader is HttpPageLoader) {
-            val manga = manga ?: return
-            val isDownloaded = downloadManager.isChapterDownloaded(chapter.chapter, manga)
-            if (isDownloaded) {
-                chapter.state = ReaderChapter.State.Wait
-            }
-        }
-
-        if (chapter.state != ReaderChapter.State.Wait && chapter.state !is ReaderChapter.State.Error) {
-            return
-        }
-
-        Timber.d("Preloading ${chapter.chapter.url}")
-
         val loader = loader ?: return
-        withIOContext {
-            try {
-                loader.loadChapter(chapter)
-            } catch (e: Throwable) {
-                if (e is CancellationException) {
-                    throw e
+        // Check adjacency before/after I/O and retain the chapter while its loader is active.
+        var retained = false
+        try {
+            withUIContext {
+                val chapters = state.value.viewerChapters
+                if (!finished && (chapters?.prevChapter === chapter || chapters?.nextChapter === chapter) &&
+                    preloadingChapters.add(chapter)
+                ) {
+                    chapter.ref()
+                    retained = true
                 }
-                return@withIOContext
             }
-            eventChannel.trySend(Event.ReloadViewerChapters)
+            if (!retained) return
+            val previousState = chapter.state
+            loader.loadChapter(chapter, refreshDownloaded = true)
+            withUIContext {
+                val chapters = state.value.viewerChapters
+                if (!finished && chapter.state !== previousState &&
+                    (chapters?.prevChapter === chapter || chapters?.nextChapter === chapter)
+                ) {
+                    eventChannel.trySend(Event.ReloadViewerChapters)
+                }
+            }
+        } catch (e: Throwable) {
+            if (e is CancellationException) throw e
+        } finally {
+            if (retained) withContext(NonCancellable + Dispatchers.Main.immediate) {
+                preloadingChapters.remove(chapter)
+                chapter.unref()
+            }
         }
-
     }
 
     fun adjacentChapter(next: Boolean): ReaderChapter? {
@@ -505,6 +532,13 @@ class ReaderViewModel(
         val currentChapters = state.value.viewerChapters ?: return
 
         val selectedChapter = page.chapter
+        if (finished) return
+        val previousDisplayed = displayedChapter ?: currentChapters.currChapter
+        if (previousDisplayed !== selectedChapter) {
+            saveReadingProgress(previousDisplayed)
+            setReadStartTime()
+            displayedChapter = selectedChapter
+        }
 
         // Save last page read and mark as read if needed
         selectedChapter.chapter.last_page_read = page.index
@@ -523,11 +557,26 @@ class ReaderViewModel(
             deleteChapterIfNeeded(selectedChapter)
         }
 
-        if (selectedChapter != currentChapters.currChapter) {
-            Timber.d("Setting ${selectedChapter.chapter.url} as active")
-            saveReadingProgress(currentChapters.currChapter)
-            setReadStartTime()
-            scope.launch { loadNewChapter(selectedChapter) }
+        if (!state.value.isLoadingAdjacentChapter) {
+            if (selectedChapter !== currentChapters.currChapter) {
+                if (automaticTarget !== selectedChapter) {
+                    automaticTransition?.cancel()
+                    automaticTarget = selectedChapter
+                    val ticket = chapterSelections.begin()
+                    automaticTransition = viewModelScope.launch {
+                        try {
+                            loadNewChapter(selectedChapter, ticket)
+                        } finally {
+                            if (chapterSelections.isCurrent(ticket)) automaticTarget = null
+                        }
+                    }
+                }
+            } else if (automaticTarget != null && automaticTarget !== selectedChapter) {
+                // Quick reversal invalidates a pending adjacent transition.
+                chapterSelections.invalidate()
+                automaticTransition?.cancel()
+                automaticTarget = null
+            }
         }
         val pages = page.chapter.pages ?: return
         val inDownloadRange = page.number.toDouble() / pages.size > 0.2
@@ -631,7 +680,7 @@ class ReaderViewModel(
         }
     }
 
-    fun saveCurrentChapterReadingProgress() = getCurrentChapter()?.let { saveReadingProgress(it) }
+    fun saveCurrentChapterReadingProgress() = (displayedChapter ?: getCurrentChapter())?.let { saveReadingProgress(it) }
 
     /**
      * Saves this [readerChapter]'s progress (last read page and whether it's read).
@@ -1127,6 +1176,12 @@ class ReaderViewModel(
     }
 
     override fun onCleared() {
+        chapterSelections.invalidate()
+        automaticTransition?.cancel()
+        if (!finished) {
+            finished = true
+            state.value.viewerChapters?.unref()
+        }
         super.onCleared()
         scope.cancel()
         subscriptions.forEach { it.unsubscribe() }

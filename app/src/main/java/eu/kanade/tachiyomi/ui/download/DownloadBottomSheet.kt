@@ -15,6 +15,7 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.DownloadJob
+import eu.kanade.tachiyomi.data.download.Downloader
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.databinding.DownloadBottomSheetBinding
@@ -57,6 +58,7 @@ class DownloadBottomSheet
          * Whether the download queue is running or not.
          */
         private var isRunning: Boolean = false
+        private var shownPauseReason: Downloader.PauseReason? = null
         private var activity: Activity? = null
 
         lateinit var binding: DownloadBottomSheetBinding
@@ -119,6 +121,7 @@ class DownloadBottomSheet
         fun update(isRunning: Boolean) {
             presenter.getItems()
             onQueueStatusChange(isRunning)
+            updateDLTitle()
             if (binding.downloadFab.isInvisible != presenter.downloadQueue.isEmpty()) {
                 binding.downloadFab.isInvisible = presenter.downloadQueue.isEmpty()
             }
@@ -126,16 +129,22 @@ class DownloadBottomSheet
         }
 
         private fun updateDLTitle() {
-            val extCount = presenter.downloadQueue.firstOrNull()
-            binding.titleText.text =
-                if (extCount != null) {
+            val queue = presenter.downloadQueue
+            val active = queue.firstOrNull { it.status == Download.State.DOWNLOADING }
+            val text = when {
+                !presenter.downloadManager.isPaused() && active != null ->
                     resources.getString(
                         R.string.downloading_,
-                        extCount.chapter.preferredChapterName(context, extCount.manga, preferences),
+                        active.chapter.preferredChapterName(context, active.manga, preferences),
                     )
-                } else {
-                    ""
-                }
+                queue.isEmpty() -> context.getString(R.string.download_queue)
+                else -> resources.getString(
+                    R.string.download_queue_summary,
+                    queue.count { it.status == Download.State.QUEUE || it.status == Download.State.DOWNLOADING },
+                    queue.count { it.status == Download.State.ERROR },
+                )
+            }
+            if (binding.titleText.text.toString() != text) binding.titleText.text = text
         }
 
         /**
@@ -146,27 +155,30 @@ class DownloadBottomSheet
         private fun onQueueStatusChange(running: Boolean) {
             val oldRunning = isRunning
             isRunning = running
+            val pauseReason = presenter.downloadManager.pauseReason
+            val reasonChanged = pauseReason != shownPauseReason
+            shownPauseReason = pauseReason
             if (binding.downloadFab.isInvisible != presenter.downloadQueue.isEmpty()) {
                 binding.downloadFab.isInvisible = presenter.downloadQueue.isEmpty()
             }
             updateFab()
-            if (oldRunning != running) {
+            if (oldRunning != running || reasonChanged) {
                 prepareMenu()
-                updateVisibleTaskIndex(isRunning)
+                updateVisibleTasks()
 
                 // Check if download queue is empty and update information accordingly.
                 setInformationView()
             }
         }
 
-        private fun updateVisibleTaskIndex(isRunning: Boolean) {
+        private fun updateVisibleTasks() {
             val layoutManager: RecyclerView.LayoutManager = binding.dlRecycler.layoutManager ?: return
             if (layoutManager is LinearLayoutManager) {
                 val first = layoutManager.findFirstVisibleItemPosition()
                 val last = layoutManager.findLastVisibleItemPosition()
                 for (i in first..last) {
                     val viewHolder = binding.dlRecycler.findViewHolderForAdapterPosition(i) as? DownloadHolder
-                    viewHolder?.setWave(isRunning)
+                    viewHolder?.refreshProgress(false)
                 }
             }
         }
@@ -201,26 +213,18 @@ class DownloadBottomSheet
          * @param download the download whose progress has changed.
          */
         fun onUpdateProgress(download: Download) {
-            getHolder(download)?.notifyProgress()
+            getHolder(download)?.refreshProgress()
         }
 
-        /**
-         * Called when a page of a download is downloaded.
-         *
-         * @param download the download whose page has been downloaded.
-         */
-        fun onUpdateDownloadedPages(download: Download) {
-            getHolder(download)?.notifyDownloadedPages()
+        /** Find the bound row rather than an ID hash that may collide or be recycled. */
+        private fun getHolder(download: Download): DownloadHolder? {
+            val recycler = binding.dlRecycler
+            for (index in 0 until recycler.childCount) {
+                val holder = recycler.getChildViewHolder(recycler.getChildAt(index)) as? DownloadHolder
+                if (holder?.isBoundTo(download) == true) return holder
+            }
+            return null
         }
-
-        /**
-         * Returns the holder for the given download.
-         *
-         * @param download the download to find.
-         * @return the holder of the download or null if it's not bound.
-         */
-        private fun getHolder(download: Download): DownloadHolder? =
-            binding.dlRecycler.findViewHolderForItemId(download.chapter.id!!) as? DownloadHolder
 
         /**
          * Set information view when queue is empty
@@ -231,7 +235,7 @@ class DownloadBottomSheet
             if (presenter.downloadQueue.isEmpty()) {
                 binding.emptyView.show(
                     R.drawable.ic_download_off_24dp,
-                    R.string.nothing_is_downloading,
+                    R.string.download_queue_empty,
                 )
             } else {
                 binding.emptyView.hide()
@@ -249,8 +253,20 @@ class DownloadBottomSheet
         }
 
         private fun updateFab() {
-            binding.downloadFab.text = context.getString(if (isRunning) R.string.pause else R.string.resume)
-            binding.downloadFab.setIconResource(if (isRunning) R.drawable.ic_pause_24dp else R.drawable.ic_play_arrow_24dp)
+            val queue = presenter.downloadQueue
+            val hasFailed = !isRunning && queue.any { it.status == Download.State.ERROR }
+            val hasPending = !isRunning && queue.any { it.status == Download.State.QUEUE || it.status == Download.State.DOWNLOADING }
+            val action = when {
+                isRunning -> R.string.pause
+                hasFailed && hasPending -> R.string.download_resume_retry
+                hasFailed -> R.string.download_retry_failed
+                else -> R.string.resume
+            }
+            val label = context.getString(action)
+            if (binding.downloadFab.text.toString() != label) {
+                binding.downloadFab.text = label
+                binding.downloadFab.setIconResource(if (isRunning) R.drawable.ic_pause_24dp else R.drawable.ic_play_arrow_24dp)
+            }
         }
 
         fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -360,6 +376,7 @@ class DownloadBottomSheet
             val item = adapter?.getItem(position) ?: return
             if (item is DownloadItem) {
                 when (menuItem.itemId) {
+                    R.id.download_retry_one -> presenter.retryFailed(item.download)
                     R.id.move_to_top, R.id.move_to_bottom -> {
                         val headerItems = adapter?.headerItems ?: return
                         val newDownloads = mutableListOf<Download>()

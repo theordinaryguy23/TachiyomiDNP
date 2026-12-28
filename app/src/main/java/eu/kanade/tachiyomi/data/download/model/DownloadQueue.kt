@@ -4,11 +4,13 @@ import com.jakewharton.rxrelay.PublishRelay
 import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.download.DownloadStore
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import rx.subjects.PublishSubject
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 
 class DownloadQueue(
     private val store: DownloadStore,
@@ -18,33 +20,48 @@ class DownloadQueue(
 
     private val updatedRelay = PublishRelay.create<Unit>()
 
-    private val downloadListeners = mutableListOf<DownloadListener>()
+    private val downloadListeners = CopyOnWriteArrayList<DownloadListener>()
+    private val scope = MainScope()
 
-    private var scope = MainScope()
+    private val structuralRevision = AtomicLong()
+    val revision: Long
+        get() = structuralRevision.get()
+
+    fun snapshot(): List<Download> = queue.iterator().asSequence().toList()
+
+    private val progressJobs = mutableMapOf<Download, Job>()
+
+    private data class ProgressSample(val pages: Int, val ready: Int, val percent: Int, val failure: DownloadFailure?)
+
+    private fun Download.progressSample() = ProgressSample(pages?.size ?: 0, downloadedImages, progress, failure)
 
     fun addAll(downloads: List<Download>) {
+        if (downloads.isEmpty()) return
+        queue.addAll(downloads)
+        structuralRevision.incrementAndGet()
         downloads.forEach { download ->
             download.setStatusSubject(statusSubject)
             download.setStatusCallback(::setPagesFor)
             download.status = Download.State.QUEUE
         }
-        queue.addAll(downloads)
         store.addAll(downloads)
         updatedRelay.call(Unit)
     }
 
     fun remove(download: Download) {
         val removed = queue.remove(download)
+        if (!removed) return
+        structuralRevision.incrementAndGet()
         store.remove(download)
         download.setStatusSubject(null)
         download.setStatusCallback(null)
-        if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
+        cancelProgress(download)
+        if (download.status != Download.State.DOWNLOADED) {
+            download.clearFailure()
             download.status = Download.State.NOT_DOWNLOADED
         }
-        downloadListeners.forEach { it.updateDownload(download) }
-        if (removed) {
-            updatedRelay.call(Unit)
-        }
+        callListeners(download)
+        updatedRelay.call(Unit)
     }
 
     fun updateListeners() {
@@ -70,49 +87,44 @@ class DownloadQueue(
         queue.forEach { download ->
             download.setStatusSubject(null)
             download.setStatusCallback(null)
-            if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
+            cancelProgress(download)
+            if (download.status != Download.State.DOWNLOADED) {
+                download.clearFailure()
                 download.status = Download.State.NOT_DOWNLOADED
             }
-            downloadListeners.forEach { it.updateDownload(download) }
+            callListeners(download)
         }
         queue.clear()
+        structuralRevision.incrementAndGet()
         store.clear()
         updatedRelay.call(Unit)
     }
 
+    private fun cancelProgress(download: Download) {
+        synchronized(progressJobs) { progressJobs.remove(download)?.cancel() }
+    }
+
     private fun setPagesFor(download: Download) {
-        if (download.status == Download.State.DOWNLOADING) {
-            if (download.pages != null) {
-                for (page in download.pages!!) {
-                    scope.launch {
-                        page.statusFlow.collectLatest {
-                            callListeners(download)
-                        }
-                    }
+        synchronized(progressJobs) {
+            progressJobs.remove(download)?.cancel()
+            if (download.status == Download.State.DOWNLOADING && download in queue) {
+                val job = scope.launch(start = CoroutineStart.LAZY) {
+                    observeDownloadProgress(
+                        isActiveDownload = { download.status == Download.State.DOWNLOADING && download in queue },
+                        sample = { download.progressSample() },
+                        publish = { callListeners(download) },
+                    )
                 }
+                progressJobs[download] = job
+                job.start()
             }
-            callListeners(download)
-        } else if (download.status == Download.State.DOWNLOADED || download.status == Download.State.ERROR) {
-//            setPagesSubject(download.pages, null)
-            if (download.status == Download.State.ERROR) {
-                callListeners(download)
-            }
-        } else {
-            callListeners(download)
         }
+        callListeners(download)
     }
 
     private fun callListeners(download: Download) {
-        downloadListeners.forEach { it.updateDownload(download) }
+        scope.launch { downloadListeners.forEach { it.updateDownload(download) } }
     }
-
-//    private fun setPagesSubject(pages: List<Page>?, subject: PublishSubject<Int>?) {
-//        if (pages != null) {
-//            for (page in pages) {
-//                page.setStatusSubject(subject)
-//            }
-//        }
-//    }
 
     fun addListener(listener: DownloadListener) {
         downloadListeners.add(listener)

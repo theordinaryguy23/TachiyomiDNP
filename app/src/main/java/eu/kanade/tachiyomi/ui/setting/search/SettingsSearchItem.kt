@@ -10,12 +10,10 @@ import eu.kanade.tachiyomi.R
 /**
  * Item that contains search result information.
  *
- * @param pref the source for the search results.
- * @param results the search results.
+ * Each row carries its matching preference and active highlight query.
  */
 class SettingsSearchItem(
     val settingsSearchResult: SettingsSearchHelper.SettingsSearchResult,
-    val results: List<SettingsSearchItem>?,
     val searchResult: String,
 ) : AbstractFlexibleItem<SettingsSearchHolder>() {
     override fun getLayoutRes(): Int = R.layout.settings_search_controller_card
@@ -41,10 +39,10 @@ class SettingsSearchItem(
 
     override fun equals(other: Any?): Boolean {
         if (other is SettingsSearchItem) {
-            return settingsSearchResult == settingsSearchResult
+            return settingsSearchResult == other.settingsSearchResult && searchResult == other.searchResult
         }
         return false
     }
 
-    override fun hashCode(): Int = settingsSearchResult.hashCode()
+    override fun hashCode(): Int = 31 * settingsSearchResult.hashCode() + searchResult.hashCode()
 }
