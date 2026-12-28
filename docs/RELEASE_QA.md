@@ -46,6 +46,24 @@ an in-place upgrade. It checks integrity and foreign keys. The fixture must
 survive launching both versions, not just direct SQLite operations. It does
 not measure real-device frame times or exhaustively exercise every content source.
 
+## Feature regression and performance evidence
+
+- Reader: queue deduplication, adaptive bounds, rapid-switch latest-wins and
+  image budget tests. Auxiliary decode is bounded; original page display is not
+  intentionally downsampled by these optimizations.
+- Library: parity against a 5,003-title fixture across search queries, cancellation
+  and ordering. Host JVM benchmark is not a real device FPS measurement.
+- Source Health: session ledger, stale/cancel handling, privacy and classified
+  source failures using controlled test fixtures, never third-party live attacks.
+- Download: failure and progress states, bounded observation, cancellation and
+  existing archive integrity tests.
+- UI: settings search state tests and actual offline emulator navigation smoke
+  (prompt, no result, clear, matched preference navigation). Failed smoke is
+  a release blocker.
+
+Record exact CI run and outcome before publication. Physical device frame time,
+all OEM installer paths and live extensions remain outside automated coverage.
+
 ## Signed candidate and release path
 
 A push to `release/**` or a version tag automatically requests a **signed
@@ -79,7 +97,8 @@ version tag by the maintainer, dispatch the workflow on that existing tag with
 Configure required reviewers for the GitHub `android-release` environment.
 Only the final publishing job has repository write permission, waits for signed
 upgrade smoke, verifies artifact hashes, and refuses to overwrite an existing
-release. Pushing main/branches/tags, or dispatching default inputs, does not
+release. The published notes are extracted from the matching version section of
+the approved tag's CHANGELOG.md. Pushing main/branches/tags, or dispatching default inputs, does not
 publish a release.
 
 ## Supplementary physical-device coverage (not a mandatory user action)

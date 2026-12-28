@@ -5,17 +5,35 @@ import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.online.HttpSource
 import rx.subjects.PublishSubject
-import kotlin.math.roundToInt
+import java.util.concurrent.atomic.AtomicReference
 
 class Download(
     val source: HttpSource,
     val manga: Manga,
     val chapter: Chapter,
 ) {
+    @Volatile
     var pages: List<Page>? = null
 
+    private val failureRef = AtomicReference<DownloadFailure?>(null)
+    val failure: DownloadFailure?
+        get() = failureRef.get()
+
+    fun clearFailure() = failureRef.set(null)
+
+    fun recordFailure(reason: DownloadFailure) {
+        failureRef.updateAndGet { previous ->
+            if (previous == null || reason.priority > previous.priority) reason else previous
+        }
+    }
+
+    fun markFailed(reason: DownloadFailure) {
+        recordFailure(reason)
+        status = State.ERROR
+    }
+
     val totalProgress: Int
-        get() = pages?.sumOf(Page::progress) ?: 0
+        get() = pageProgress
 
     val downloadedImages: Int
         get() = pages?.count { it.status == Page.State.READY } ?: 0
@@ -30,18 +48,22 @@ class Download(
 
     @Transient private var statusSubject: PublishSubject<Download>? = null
 
-    @Transient private var statusCallback: ((Download) -> Unit)? = null
+    @Volatile @Transient private var statusCallback: ((Download) -> Unit)? = null
 
     val pageProgress: Int
         get() {
             val pages = pages ?: return 0
-            return pages.map(Page::progress).sum()
+            return pages.sumOf { DownloadPresentation.clampPageProgress(it.progress, it.status == Page.State.READY).toLong() }
+                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         }
 
     val progress: Int
         get() {
             val pages = pages ?: return 0
-            return pages.map(Page::progress).average().roundToInt()
+            return DownloadPresentation.percent(
+                pages.sumOf { DownloadPresentation.clampPageProgress(it.progress, it.status == Page.State.READY).toLong() },
+                pages.size,
+            )
         }
 
     fun setStatusSubject(subject: PublishSubject<Download>?) {

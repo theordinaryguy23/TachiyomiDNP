@@ -2,10 +2,26 @@
 
 ## v1.9.8
 
-### In development
-- Source Health Center for latest catalogue health, explicit checks, and privacy-safe troubleshooting.
-- Accessible settings search and empty/loading/error states.
-- Upgraded regression QA to the v1.9.7 production signer and library data fixture.
+### Reader and library performance
+- Coalesce duplicate page requests, prioritize visible pages and adapt speculative preloading to memory/network conditions. Keep the original display resolution; bound auxiliary preview processing and keep costly Webtoon transforms off the UI thread.
+- Serialize chapter loading, ignore stale rapid-switch completions and preserve the visible chapter's reading progress.
+- Make library search cancellable and generation-safe with debounced background filtering; coalesce refreshes, index manual category sort order and batch tracker reads. No new database migration is required.
+
+### Source Health Center
+- View the last catalogue request status per installed online source, including verification required, blocked, rate-limited, network errors and healthy results.
+- Explicitly check one source or open visible WebView where verification is required. The screen does not automatically probe sources, rotate cookies, or solve challenges.
+- Copy an aggregate redacted diagnostic summary. Incognito requests are excluded; health observations remain session-local.
+
+### Download experience
+- Distinguish queued, paused, preparation, transfer, saving and failed states with actionable localized explanations.
+- Retry failed chapters explicitly and display bounded live per-chapter progress without rebuilding the whole queue for each byte update.
+- Preserve the v1.9.7 integrity and validated archive-finalization safeguards.
+
+### Interface and QA
+- Settings search now clearly shows loading, query prompt, results, empty and retry states. Improved accessible shared empty views and action touch targets.
+- English and Indonesian labels for new features.
+- Comparative lint, signed APK identity and in-place upgrade pinned to published v1.9.7; new tests for a 5,000-title library, rapid chapter switches, download failure/cancel and source health. The debug emulator also validates a seeded library, chapter progress, history and settings search navigation.
+- Android only; Koma and historical releases are unchanged.
 
 ## v1.9.7
 

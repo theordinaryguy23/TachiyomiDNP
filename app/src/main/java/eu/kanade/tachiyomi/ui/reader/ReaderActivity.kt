@@ -1164,7 +1164,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     private suspend fun loadChapter(chapter: ReaderChapter) {
         val lastPage = viewModel.loadChapter(chapter) ?: return
         scope.launchUI {
-            moveToPageIndex(lastPage, false, chapterChange = true)
+            if (viewModel.getCurrentChapter()?.chapter?.id == chapter.chapter.id) {
+                moveToPageIndex(lastPage, false, chapterChange = true)
+            }
         }
         refreshChapters()
     }

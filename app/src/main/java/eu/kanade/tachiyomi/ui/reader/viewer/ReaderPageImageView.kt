@@ -20,6 +20,7 @@ import androidx.core.view.isVisible
 import coil.dispose
 import coil.imageLoader
 import coil.request.CachePolicy
+import coil.request.Disposable
 import coil.request.ImageRequest
 import com.davemorrissey.labs.subscaleview.ImageSource
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
@@ -52,6 +53,7 @@ open class ReaderPageImageView
         protected var pageView: View? = null
 
         private var config: Config? = null
+        private var animatedRequest: Disposable? = null
 
         var onImageLoaded: (() -> Unit)? = null
         var onImageLoadError: (() -> Unit)? = null
@@ -96,19 +98,23 @@ open class ReaderPageImageView
 
         fun setImage(
             inputStream: InputStream,
-            isAnimated: Boolean,
             config: Config,
         ) {
-            if (isAnimated) {
-                prepareAnimatedImageView()
-                setAnimatedImage(inputStream, config)
-            } else {
-                prepareNonAnimatedImageView()
-                setNonAnimatedImage(inputStream, config)
-            }
+            this.config = config
+            prepareNonAnimatedImageView()
+            setNonAnimatedImage(inputStream, config)
         }
 
-        fun recycle() =
+        /** Animated encoded data is prepared off Main by the holder. */
+        fun setAnimatedImageData(bytes: ByteArray, config: Config) {
+            this.config = config
+            prepareAnimatedImageView()
+            setAnimatedImage(ByteBuffer.wrap(bytes), config)
+        }
+
+        fun recycle() {
+            animatedRequest?.dispose()
+            animatedRequest = null
             pageView?.let {
                 when (it) {
                     is SubsamplingScaleImageView -> it.recycle()
@@ -116,9 +122,11 @@ open class ReaderPageImageView
                 }
                 it.isVisible = false
             }
+        }
 
         private fun prepareNonAnimatedImageView() {
             if (pageView is SubsamplingScaleImageView) return
+            recycle()
             removeView(pageView)
 
             pageView =
@@ -253,6 +261,7 @@ open class ReaderPageImageView
 
         private fun prepareAnimatedImageView() {
             if (pageView is AppCompatImageView) return
+            recycle()
             removeView(pageView)
 
             pageView =
@@ -302,7 +311,7 @@ open class ReaderPageImageView
             val data =
                 when (image) {
                     is Drawable -> image
-                    is InputStream -> ByteBuffer.wrap(image.readBytes())
+                    is ByteBuffer -> image
                     else -> throw IllegalArgumentException("Not implemented for class ${image::class.simpleName}")
                 }
             val request =
@@ -323,7 +332,8 @@ open class ReaderPageImageView
                         },
                     ).crossfade(false)
                     .build()
-            context.imageLoader.enqueue(request)
+            animatedRequest?.dispose()
+            animatedRequest = context.imageLoader.enqueue(request)
         }
 
         private fun Int.getSystemScaledDuration(): Int = (this * context.animatorDurationScale).toInt().coerceAtLeast(1)
