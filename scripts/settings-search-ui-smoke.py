@@ -114,12 +114,29 @@ def main():
         args.output,
     )
     tap(find(results, "search_result_pref_title", "Create backup")[0])
-    wait_for(
-        lambda root: not find(root, "title_wrapper") and not find(root, "search_src_text")
-        and find(root, text="Backup and restore"),
-        "open-matching-preference",
+    def backup_destination(root):
+        return (
+            not find(root, "title_wrapper")
+            and not find(root, "search_src_text")
+            and find(root, text="Backup and restore")
+            and find(root, text="Create backup")
+        )
+
+    # Backup settings request storage access on a clean Android 11+ emulator.
+    # The test only navigates to the preference and does not grant storage
+    # access or create a backup. Handle exactly the observed app dialog.
+    def known_permission_prompt(root):
+        return find(root, "alertTitle", "File permissions required") and find(root, "button2", "Cancel")
+
+    destination = wait_for(
+        lambda root: backup_destination(root) or known_permission_prompt(root),
+        "matching-preference-destination-or-permission",
         args.output,
     )
+    if known_permission_prompt(destination):
+        tap(find(destination, "button2", "Cancel")[0])
+
+    wait_for(backup_destination, "open-matching-preference", args.output)
 
     print("PASS: actual Settings search prompt, no-match, clear, results and preference navigation.")
 
