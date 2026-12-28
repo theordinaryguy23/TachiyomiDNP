@@ -65,7 +65,6 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -141,9 +140,7 @@ class MangaDetailsPresenter(
             controller.updateHeader()
             refreshAll()
         } else {
-            runBlocking { getChapters() }
-            controller.updateChapters(this.chapters)
-            getHistory()
+            fetchChapters(andTracking = false)
         }
         presenterScope.launch {
             setTrackItems()

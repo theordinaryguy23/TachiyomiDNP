@@ -129,7 +129,8 @@ import eu.kanade.tachiyomi.util.view.snack
 import eu.kanade.tachiyomi.util.view.toolbarHeight
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import eu.kanade.tachiyomi.widget.LinearLayoutManagerAccurateOffset
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import uy.kohesive.injekt.Injekt
@@ -681,15 +682,20 @@ class MangaDetailsController :
         super.onAttach(view)
         if (!returningFromReader) return
         returningFromReader = false
-        runBlocking {
+        viewScope.launchUI {
+            val chapters = withTimeoutOrNull(1000) {
+                withContext(Dispatchers.Default) { presenter.getChaptersNow() }
+            } ?: return@launchUI
+            if (this@MangaDetailsController.view !== view) return@launchUI
             val itemAnimator = binding.recycler.itemAnimator
-            val chapters =
-                withTimeoutOrNull(1000) { presenter.getChaptersNow() } ?: return@runBlocking
-            binding.recycler.itemAnimator = null
-            tabletAdapter?.notifyItemChanged(0)
-            adapter?.setChapters(chapters)
-            addMangaHeader()
-            binding.recycler.itemAnimator = itemAnimator
+            try {
+                binding.recycler.itemAnimator = null
+                tabletAdapter?.notifyItemChanged(0)
+                adapter?.setChapters(chapters)
+                addMangaHeader()
+            } finally {
+                binding.recycler.itemAnimator = itemAnimator
+            }
         }
     }
 

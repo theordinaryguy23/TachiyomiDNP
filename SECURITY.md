@@ -8,6 +8,6 @@
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability, please open a GitHub issue with the `security` label. We will address it as soon as possible.
+If GitHub private vulnerability reporting is enabled for this repository, use the private report option under Security. Otherwise contact the maintainer privately to arrange a secure report. Do not open a public issue containing vulnerability details, credentials, reading history or private source URLs.
 
-Please do not disclose security vulnerabilities publicly until a fix is released.
+Please allow time for a coordinated fix before public disclosure.

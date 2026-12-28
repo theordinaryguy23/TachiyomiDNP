@@ -77,9 +77,11 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
 import java.lang.ref.WeakReference
+import java.util.Collections
 import java.util.Date
 import java.util.concurrent.CancellationException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class LibraryUpdateJob(
@@ -106,10 +108,11 @@ class LibraryUpdateJob(
     private val categoryIds = mutableSetOf<Int>()
 
     // List containing new updates
-    private val newUpdates = mutableMapOf<LibraryManga, Array<Chapter>>()
+    private val newUpdates = Collections.synchronizedMap(mutableMapOf<LibraryManga, Array<Chapter>>())
 
     // List containing failed updates
-    private val failedUpdates = mutableMapOf<Manga, String?>()
+    private val failedUpdates = Collections.synchronizedMap(mutableMapOf<Manga, String?>())
+    private val chapterUpdateFailed = AtomicBoolean(false)
 
     // List containing skipped updates
     private val skippedUpdates = mutableMapOf<Manga, String?>()
@@ -149,45 +152,41 @@ class LibraryUpdateJob(
 
         val target = inputData.getString(KEY_TARGET)?.let { Target.valueOf(it) } ?: Target.CHAPTERS
 
-        // If this is a chapter update, set the last update time to now
-        if (target == Target.CHAPTERS) {
-            preferences.libraryUpdateLastTimestamp().set(Date().time)
-        }
-
-        val savedMangasList = inputData.getLongArray(KEY_MANGAS)?.asList()?.plus(extraManga)
-        extraManga = emptyList()
-
-        val mangaList =
-            (
-                if (savedMangasList != null) {
-                    val mangas =
-                        db
-                            .getLibraryMangas()
-                            .executeAsBlocking()
-                            .filter {
-                                it.id in savedMangasList
-                            }.distinctBy { it.id }
-                    val categoryId = inputData.getInt(KEY_CATEGORY, -1)
-                    if (categoryId > -1) categoryIds.add(categoryId)
-                    mangas
-                } else {
-                    getMangaToUpdate()
-                }
-            ).sortedBy { it.title }
-
         return withIOContext {
             try {
+                val savedMangasList = inputData.getLongArray(KEY_MANGAS)?.asList()?.plus(extraManga)
+                extraManga = emptyList()
+                val mangaList = (
+                    if (savedMangasList != null) {
+                        val mangas = db.getLibraryMangas().executeAsBlocking()
+                            .filter { it.id in savedMangasList }
+                            .distinctBy { it.id }
+                        val categoryId = inputData.getInt(KEY_CATEGORY, -1)
+                        if (categoryId > -1) categoryIds.add(categoryId)
+                        mangas
+                    } else {
+                        getMangaToUpdate()
+                    }
+                ).sortedBy { it.title }
                 launchTarget(target, mangaList)
-                Result.success()
-            } catch (e: Exception) {
-                if (e is CancellationException) {
-                    // Assume success although cancelled
-                    finishUpdates(true)
-                    Result.success()
-                } else {
-                    Timber.e(e)
+                ensureActive()
+                if (target == Target.CHAPTERS && chapterUpdateFailed.get()) {
+                    // Other source updates may have committed and notified, but this run was
+                    // partial. Keep the previous successful library timestamp.
                     Result.failure()
+                } else {
+                    if (target == Target.CHAPTERS) {
+                        preferences.libraryUpdateLastTimestamp().set(Date().time)
+                    }
+                    Result.success()
                 }
+            } catch (e: CancellationException) {
+                // WorkManager owns cancellation. Do not mark a canceled update successful or
+                // start new update/download work from a canceled worker.
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e)
+                Result.failure()
             } finally {
                 extraScope.cancel()
                 instance = null
@@ -231,6 +230,8 @@ class LibraryUpdateJob(
                         try {
                             requestSemaphore.withPermit { updateMangaInSource(source) }
                         } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            chapterUpdateFailed.set(true)
                             Timber.e(e)
                             false
                         }
@@ -336,6 +337,7 @@ class LibraryUpdateJob(
                             syncChaptersWithTrackServiceTwoWay(db, db.getChapters(manga).executeAsBlocking(), track, service)
                         }
                     } catch (e: Exception) {
+                        if (e is CancellationException) throw e
                         Timber.e(e)
                     }
                 }
@@ -458,6 +460,7 @@ class LibraryUpdateJob(
                 return@coroutineScope hasDownloads
             } catch (e: Throwable) {
                 if (e !is CancellationException) {
+                    chapterUpdateFailed.set(true)
                     failedUpdates[manga] = e.message
                     Timber.e("Failed updating: ${manga.title}: $e")
                 } else {
@@ -619,6 +622,8 @@ class LibraryUpdateJob(
                                 try {
                                     requestSemaphore.withPermit { updateMangaInSource(it.key) }
                                 } catch (e: Exception) {
+                                    if (e is CancellationException) throw e
+                                    chapterUpdateFailed.set(true)
                                     false
                                 }
                             if (!hasDownloads) {

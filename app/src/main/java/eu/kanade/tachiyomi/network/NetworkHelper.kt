@@ -3,11 +3,13 @@ package eu.kanade.tachiyomi.network
 import android.content.Context
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
+import eu.kanade.tachiyomi.network.interceptor.RequireHttpsInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
 import okhttp3.Cache
+import okhttp3.ConnectionSpec
+import okhttp3.CookieJar
 import okhttp3.OkHttpClient
-import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -50,16 +52,12 @@ class NetworkHelper(
 
     private val userAgentInterceptor by lazy { UserAgentInterceptor(::defaultUserAgent) }
     private val cloudflareInterceptor by lazy {
-        CloudflareInterceptor(context, cookieJar, ::defaultUserAgent, ::rotateUserAgent)
+        CloudflareInterceptor(context, cookieJar, ::defaultUserAgent)
     }
 
-    fun rotateUserAgent(): String {
-        val currentUa = defaultUserAgent
-        val nextUa = UserAgentPool.getNextUserAgent(currentUa)
-        preferences.defaultUserAgent().set(nextUa)
-        Timber.d("Rotated User-Agent to: $nextUa")
-        return nextUa
-    }
+    // Kept for binary compatibility. A failing website must not change app-wide identity.
+    @Deprecated("User-Agent must remain stable; configure it explicitly in Settings.")
+    fun rotateUserAgent(): String = defaultUserAgent
 
     private val baseClientBuilder: OkHttpClient.Builder
         get() {
@@ -86,6 +84,32 @@ class NetworkHelper(
         }
 
     val client by lazy { baseClientBuilder.cache(Cache(cacheDir, cacheSize)).build() }
+
+    /** First-party authenticated APIs and updater downloads; never share source cookies. */
+    val secureClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .cookieJar(CookieJar.NO_COOKIES)
+            .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
+            .followSslRedirects(false)
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(2, TimeUnit.MINUTES)
+            .addInterceptor(UncaughtExceptionInterceptor())
+            .addInterceptor(RequireHttpsInterceptor())
+            .build()
+    }
+
+    /** HTTP-only compatibility for *explicitly configured* legacy extension repositories. */
+    internal val legacyRepoClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .cookieJar(CookieJar.NO_COOKIES)
+            .followSslRedirects(false)
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(2, TimeUnit.MINUTES)
+            .addInterceptor(UncaughtExceptionInterceptor())
+            .build()
+    }
 
     @Suppress("UNUSED")
     val cloudflareClient by lazy {

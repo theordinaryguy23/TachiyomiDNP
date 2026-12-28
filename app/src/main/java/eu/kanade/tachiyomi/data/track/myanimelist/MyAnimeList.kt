@@ -20,7 +20,7 @@ class MyAnimeList(
 ) : TrackService(id) {
     private val json: Json by injectLazy()
     private val interceptor by lazy { MyAnimeListInterceptor(this, getPassword()) }
-    private val api by lazy { MyAnimeListApi(client, interceptor) }
+    private val api by lazy { MyAnimeListApi(networkService.secureClient, interceptor) }
 
     @StringRes
     override fun nameRes() = R.string.myanimelist

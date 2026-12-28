@@ -6,11 +6,11 @@ import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.extension.ExtensionManager
+import eu.kanade.tachiyomi.network.SourceSearchFailure
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.awaitMangaDetails
-import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.shared.AndroidCatalogueSourceAdapter
 import eu.kanade.tachiyomi.shared.search.GlobalSearchService
@@ -18,11 +18,13 @@ import eu.kanade.tachiyomi.ui.base.presenter.BaseCoroutinePresenter
 import eu.kanade.tachiyomi.util.system.launchIO
 import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.withUIContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlin.coroutines.coroutineContext
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
@@ -52,14 +54,13 @@ open class GlobalSearchPresenter(
     val sources by lazy { getSourcesToQuery() }
 
     private var fetchSourcesJob: Job? = null
+    private val retryJobs = mutableMapOf<Long, Job>()
+    private var searchGeneration = 0L
+    private var detailSlots = Semaphore(3)
 
     private var loadTime = hashMapOf<Long, Long>()
 
     var query = ""
-
-    private val fetchImageFlow = MutableSharedFlow<Pair<List<Manga>, Source>>()
-
-    private var fetchImageJob: Job? = null
 
     private val extensionManager: ExtensionManager by injectLazy()
 
@@ -156,103 +157,115 @@ open class GlobalSearchPresenter(
      * @param query query on which to search.
      */
     fun search(query: String) {
-        // Return if there's nothing to do
         if (this.query == query) return
-
-        // Update query
-        this.query = query
-
-        // Create image fetch subscription
-        initializeFetchImageSubscription()
-
-        // Create items with the initial state
-        val initialItems = sources.map { createCatalogueSearchItem(it, null) }
-        items = initialItems
-        presenterScope.launchUI { view?.setItems(items) }
-        val pinnedSourceIds = preferences.pinnedCatalogues().get()
-
         fetchSourcesJob?.cancel()
-        fetchSourcesJob =
-            presenterScope.launchIO {
-                sharedSearchService.searchFlow(query).collect { searchResult ->
-                    val source = sources.find { it.id == searchResult.sourceId } ?: return@collect
-                    val mangas =
-                        searchResult.manga.map { sharedManga ->
-                            val localManga = Manga.create(sharedManga.url, sharedManga.title, source.id).apply {
-                                thumbnail_url = sharedManga.thumbnailUrl
-                                author = sharedManga.author
-                                artist = sharedManga.artist
-                                description = sharedManga.description
-                                status = sharedManga.status
-                            }
-                            networkToLocalManga(localManga, source.id)
-                        }
+        retryJobs.values.forEach { it.cancel() }
+        retryJobs.clear()
+        this.query = query
+        val generation = ++searchGeneration
+        detailSlots = Semaphore(3)
+        val slots = detailSlots
+        val pinnedSourceIds = preferences.pinnedCatalogues().get()
+        loadTime.clear()
 
-                    fetchImage(mangas, source)
-                    if (mangas.isNotEmpty() && !loadTime.containsKey(source.id)) {
-                        loadTime[source.id] = Date().time
-                    }
+        // Do not leave perpetual loading cards for an empty/whitespace-only query.
+        items = if (query.isBlank()) emptyList() else sources.map { createCatalogueSearchItem(it, null) }
+        presenterScope.launchUI {
+            if (searchGeneration == generation) view?.setItems(items)
+        }
+        if (query.isBlank()) return
 
-                    val result =
-                        createCatalogueSearchItem(
-                            source,
-                            mangas.map { GlobalSearchMangaItem(it) },
-                        )
-                    items =
-                        items
-                            .map { item -> if (item.source == result.source) result else item }
-                            .sortedWith(
-                                compareBy(
-                                    { it.results.isNullOrEmpty() },
-                                    { it.source.id.toString() !in pinnedSourceIds },
-                                    { loadTime[it.source.id] ?: 0L },
-                                    { "${it.source.name.lowercase(Locale.getDefault())} (${it.source.lang})" },
-                                ),
-                            )
-                    withUIContext { view?.setItems(items) }
-                }
-            }
-    }
-
-    /**
-     * Initialize a list of manga.
-     *
-     * @param manga the list of manga to initialize.
-     */
-    private fun fetchImage(
-        manga: List<Manga>,
-        source: Source,
-    ) {
-        presenterScope.launch {
-            fetchImageFlow.emit(Pair(manga, source))
+        fetchSourcesJob = presenterScope.launchIO {
+            collectResults(sharedSearchService, query, generation, pinnedSourceIds, slots)
         }
     }
 
-    /**
-     * Subscribes to the initializer of manga details and updates the view if needed.
-     */
-    private fun initializeFetchImageSubscription() {
-        fetchImageJob?.cancel()
-        fetchImageJob =
-            fetchImageFlow
-                .onEach { (mangaList, source) ->
-                    mangaList
-                        .filter { it.thumbnail_url == null && !it.initialized }
-                        .forEach {
-                            presenterScope.launchIO {
-                                try {
-                                    val manga = getMangaDetails(it, source)
-                                    withUIContext {
-                                        view?.onMangaInitialized(source as CatalogueSource, manga)
-                                    }
-                                } catch (_: Exception) {
-                                    withUIContext {
-                                        view?.onMangaInitialized(source as CatalogueSource, it)
-                                    }
-                                }
+    /** Retry one failed card after the user chooses to (e.g. after browser verification). */
+    internal fun retrySource(sourceId: Long) {
+        if (query.isBlank() || retryJobs[sourceId]?.isActive == true) return
+        val source = sources.find { it.id == sourceId } ?: return
+        val failed = items.find { it.source.id == sourceId && it.error != null } ?: return
+        items = items.map { if (it === failed) createCatalogueSearchItem(source, null) else it }
+        loadTime.remove(sourceId)
+        view?.setItems(items)
+
+        val activeQuery = query
+        val generation = searchGeneration
+        val slots = detailSlots
+        val pinnedSourceIds = preferences.pinnedCatalogues().get()
+        val service = GlobalSearchService(sources = { listOf(AndroidCatalogueSourceAdapter(source)) })
+        retryJobs[sourceId] = presenterScope.launchIO {
+            collectResults(service, activeQuery, generation, pinnedSourceIds, slots)
+        }
+    }
+
+    private suspend fun collectResults(
+        service: GlobalSearchService,
+        query: String,
+        generation: Long,
+        pinnedSourceIds: Set<String>,
+        detailSlots: Semaphore,
+    ) = coroutineScope {
+        service.searchFlow(query).collect { searchResult ->
+            val source = sources.find { it.id == searchResult.sourceId } ?: return@collect
+            var error = searchResult.error?.let { SourceSearchFailure.fromToken(it) }
+            val mangas = try {
+                searchResult.manga.map { sharedManga ->
+                    coroutineContext.ensureActive()
+                    val localManga = Manga.create(sharedManga.url, sharedManga.title, source.id).apply {
+                        thumbnail_url = sharedManga.thumbnailUrl
+                        author = sharedManga.author
+                        artist = sharedManga.artist
+                        description = sharedManga.description
+                        status = sharedManga.status
+                    }
+                    networkToLocalManga(localManga, source.id)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // A failed local insertion must not cancel the healthy source streams.
+                error = SourceSearchFailure.UNKNOWN
+                emptyList()
+            }
+            val result = createCatalogueSearchItem(source, mangas.map { GlobalSearchMangaItem(it) })
+            result.error = error
+
+            withUIContext {
+                if (searchGeneration != generation) return@withUIContext
+                if (mangas.isNotEmpty() && !loadTime.containsKey(source.id)) loadTime[source.id] = Date().time
+                items = items
+                    .map { item -> if (item.source == result.source) result else item }
+                    .sortedWith(compareBy(
+                        { it.results.isNullOrEmpty() },
+                        { it.source.id.toString() !in pinnedSourceIds },
+                        { loadTime[it.source.id] ?: 0L },
+                        { "${it.source.name.lowercase(Locale.getDefault())} (${it.source.lang})" },
+                    ))
+                view?.setItems(items)
+            }
+
+            mangas.filter { it.thumbnail_url == null && !it.initialized }.forEach { candidate ->
+                // Children of the current search/retry, not the long-lived presenter. Shares
+                // a bounded semaphore with other retries for this same search generation.
+                launchIO {
+                    detailSlots.withPermit {
+                        val manga = try {
+                            getMangaDetails(candidate, source)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            candidate
+                        }
+                        withUIContext {
+                            if (searchGeneration == generation) {
+                                view?.onMangaInitialized(source, manga)
                             }
                         }
-                }.launchIn(presenterScope)
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -266,6 +279,7 @@ open class GlobalSearchPresenter(
         source: Source,
     ): Manga {
         val networkManga = source.awaitMangaDetails(manga.copy())
+        coroutineContext.ensureActive()
         manga.copyFrom(networkManga)
         manga.initialized = true
         db.insertManga(manga).executeAsBlocking()

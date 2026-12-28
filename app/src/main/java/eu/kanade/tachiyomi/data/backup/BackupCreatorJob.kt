@@ -8,7 +8,6 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -20,13 +19,18 @@ import eu.kanade.tachiyomi.util.system.notificationManager
 import timber.log.Timber
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 
 class BackupCreatorJob(
     private val context: Context,
     workerParams: WorkerParameters,
 ) : CoroutineWorker(context, workerParams) {
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val preferences = Injekt.get<PreferencesHelper>()
         val notifier = BackupNotifier(context.localeContext)
         val uri =
@@ -36,15 +40,17 @@ class BackupCreatorJob(
         val isAutoBackup = inputData.getBoolean(IS_AUTO_BACKUP_KEY, true)
 
         notifier.showBackupProgress()
-        return try {
-            val location = BackupCreator(context).createBackup(uri, flags, isAutoBackup)
-            if (!isAutoBackup) notifier.showBackupComplete(UniFile.fromUri(context, location.toUri()))
-            
-            if (GoogleDriveSyncHelper.isAutoSyncEnabled(context)) {
-                GoogleDriveSyncHelper.uploadSyncBackupSync(context, Uri.parse(location))
+        try {
+            val location = BackupOperationGate.database.withLock {
+                ensureActive()
+                BackupCreator(context).createBackup(uri, flags, isAutoBackup)
             }
-            
+            ensureActive()
+            if (!isAutoBackup) notifier.showBackupComplete(UniFile.fromUri(context, location.toUri()))
+            // A local (possibly partial) export never becomes a cloud snapshot.
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.e(e)
             if (!isAutoBackup) notifier.showBackupError(e.message)
@@ -57,7 +63,7 @@ class BackupCreatorJob(
     companion object {
         fun isManualJobRunning(context: Context): Boolean {
             val list = WorkManager.getInstance(context).getWorkInfosByTag(TAG_MANUAL).get()
-            return list.find { it.state == WorkInfo.State.RUNNING } != null
+            return list.any { !it.state.isFinished }
         }
 
         fun setupTask(
@@ -66,6 +72,7 @@ class BackupCreatorJob(
         ) {
             val preferences = Injekt.get<PreferencesHelper>()
             val interval = prefInterval ?: preferences.backupInterval().get()
+            CloudBackupJob.setupTask(context, interval)
             val workManager = WorkManager.getInstance(context)
             if (interval > 0) {
                 val request =

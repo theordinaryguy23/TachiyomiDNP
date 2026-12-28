@@ -4,7 +4,7 @@
 [![Platform](https://img.shields.io/badge/platform-Android-green.svg)](https://github.com/theordinaryguy23/TachiyomiDNP)
 [![Based on](https://img.shields.io/badge/based%20on-TachiyomiJ2K-green.svg)](https://github.com/Jays2Kings/tachiyomiJ2K)
 [![Min SDK](https://img.shields.io/badge/minSdk-26%20(Android%208.0)-orange.svg)](https://developer.android.com/about/versions/oreo)
-[![Target SDK](https://img.shields.io/badge/targetSdk-36%20(Android%2016)-orange.svg)](https://developer.android.com/about/versions)
+[![Target SDK](https://img.shields.io/badge/targetSdk-37-orange.svg)](https://developer.android.com/about/versions)
 [![Extensions](https://img.shields.io/badge/extensions-Keiyoushi%20%7C%20Mihon%20compatible-blue.svg)](https://github.com/keiyoushi/extensions-source)
 
 A free and open source manga reader for **Android 8.0 (Oreo) and above**.
@@ -61,13 +61,16 @@ extensions will not work there.
 - `x86` (legacy emulators)
 
 ### APK Variants
+
+Example names for the next build (v1.9.7); actual file sizes vary by release. The Releases page contains the current published version.
+
 | Variant | Architecture | Size | Notes |
 |---------|-------------|------|-------|
-| `TachiyomiDNP-1.9.6-release-arm64-v8a.apk` | arm64-v8a | ~35 MB | **Recommended** for most devices |
-| `TachiyomiDNP-1.9.6-release-armeabi-v7a.apk` | armeabi-v7a | ~30 MB | Older 32-bit devices |
-| `TachiyomiDNP-1.9.6-release-x86_64.apk` | x86_64 | ~38 MB | Emulators |
-| `TachiyomiDNP-1.9.6-release-x86.apk` | x86 | ~32 MB | Legacy emulators |
-| `TachiyomiDNP-1.9.6-release-universal.apk` | All | ~90 MB | Universal (all ABIs) |
+| `TachiyomiDNP-1.9.7-release-arm64-v8a.apk` | arm64-v8a | varies | **Recommended** for most devices |
+| `TachiyomiDNP-1.9.7-release-armeabi-v7a.apk` | armeabi-v7a | varies | Older 32-bit devices |
+| `TachiyomiDNP-1.9.7-release-x86_64.apk` | x86_64 | varies | Emulators |
+| `TachiyomiDNP-1.9.7-release-x86.apk` | x86 | varies | Legacy emulators |
+| `TachiyomiDNP-1.9.7-release-universal.apk` | All | varies | Universal (all ABIs) |
 
 ---
 
@@ -157,7 +160,7 @@ matrix and the classloader policy.
 | `AbstractMethodError … GeneratedSerializer` | App built with minSdk < 26 | Update to v1.9.0+ |
 | "Unknown error" / 0 chapters on a source that browses fine | Host called the legacy chapter API, which libVersion 1.6 extensions define as a throwing stub | Fixed in v1.9.0 — host now uses `getMangaUpdate` |
 | Extension shows "not supported" | `libVersion` outside 1.4/1.6 | Update the extension |
-| Source loads forever behind Cloudflare | Geo-block mistaken for a challenge | Fixed in v1.9.0 — WebView now only opens on a real challenge page |
+| Source requires Cloudflare verification | Website requires browser verification | v1.9.7: open the affected source in WebView, complete the site’s own verification if offered, then explicitly retry. Other sources remain unaffected. |
 | Corrupt/blank pages on some sources | zstd responses were not really decompressed | Fixed in v1.9.0 — real Zstd decoder now shipped |
 
 Collect logs for a bug report with:
@@ -182,19 +185,19 @@ Get the latest APK from the [Releases](https://github.com/theordinaryguy23/Tachi
 ## Building from Source
 
 ### Requirements
-- **JDK 17** (OpenJDK recommended)
-- **Android SDK** (compileSdk 36, build-tools 36.0.0)
+- **JDK 21** (OpenJDK recommended)
+- **Android SDK** (compileSdk 37; current compatible build-tools)
 - **NDK** 23.1.7779620
-- **Gradle** 8.x (via wrapper — included)
+- **Gradle** 9.5.0 (via wrapper — included)
 - At least **4 GB RAM** for Gradle daemon
 
 ### Environment Setup
 ```bash
-# Ensure Java 17 is installed
-java -version  # Should show 17.x.x
+# Ensure Java 21 is installed
+java -version  # Should show 21.x.x
 
-# If needed, set JAVA_HOME to your JDK 17 installation path
-# export JAVA_HOME=/path/to/jdk-17
+# If needed, set JAVA_HOME to your JDK 21 installation path
+# export JAVA_HOME=/path/to/jdk-21
 # export PATH=$JAVA_HOME/bin:$PATH
 ```
 
@@ -204,16 +207,19 @@ git clone https://github.com/theordinaryguy23/TachiyomiDNP.git
 cd TachiyomiDNP
 
 # Run the extension runtime compatibility tests first
-./gradlew :app:testStandardDebugUnitTest
+./gradlew :shared:test :app:testStandardDebugUnitTest
 
 # Build release APK (recommended)
-./gradlew assembleRelease --no-daemon
+./gradlew assembleStandardRelease --no-daemon
 
 # Or build debug APK
-./gradlew assembleDebug --no-daemon
+./gradlew assembleStandardDebug --no-daemon
 ```
 
 ### Tests
+
+Run `./gradlew :app:lintStandardDebug` for lint findings. CI additionally compares error/fatal findings against the pinned v1.9.6 baseline, exercises an emulator upgrade, and verifies signatures on signed candidates. See [release QA](docs/RELEASE_QA.md) for the manual release gates.
+
 
 `ExtensionCompatibilityTest` locks in the extension runtime contract and fails the
 build if it regresses:
@@ -228,11 +234,11 @@ build if it regresses:
 APKs are generated at:
 ```
 app/build/outputs/apk/standard/release/
-├── TachiyomiDNP-1.9.6-release-arm64-v8a.apk
-├── TachiyomiDNP-1.9.6-release-armeabi-v7a.apk
-├── TachiyomiDNP-1.9.6-release-x86_64.apk
-├── TachiyomiDNP-1.9.6-release-x86.apk
-└── TachiyomiDNP-1.9.6-release-universal.apk
+├── TachiyomiDNP-1.9.7-release-arm64-v8a.apk
+├── TachiyomiDNP-1.9.7-release-armeabi-v7a.apk
+├── TachiyomiDNP-1.9.7-release-x86_64.apk
+├── TachiyomiDNP-1.9.7-release-x86.apk
+└── TachiyomiDNP-1.9.7-release-universal.apk
 ```
 
 ### Gradle Configuration
@@ -256,6 +262,7 @@ TachiyomiDNP/
 │   ├── src/main/res/       # Resources (layouts, strings, drawables)
 │   ├── src/test/           # Extension runtime compatibility tests
 │   └── build.gradle.kts    # App-level build config
+├── shared/                 # Android-independent domain and search logic
 ├── buildSrc/               # Build logic & dependency versions
 │   └── src/main/kotlin/    # AndroidVersions, Plugins, Dependencies
 ├── docs/                   # Extension runtime contract & design docs
@@ -268,9 +275,9 @@ TachiyomiDNP/
 ```
 
 - **Language:** Kotlin
-- **UI:** XML layouts + Material Design components
+- **UI:** XML layouts, Compose + Material Design components
 - **Dependency Injection:** Manual (ServiceLocator pattern)
-- **Networking:** OkHttp 5 + Retrofit
+- **Networking:** OkHttp 5
 - **Image Loading:** Coil
 - **Database:** StorIO (custom ORM over SQLite)
 - **Async:** RxJava + Coroutines
@@ -286,6 +293,13 @@ This project stands on the shoulders of giants:
 - **[TachiyomiJ2K](https://github.com/Jays2Kings/tachiyomiJ2K)** — A fork of Tachiyomi with enhanced UI/UX, new features, and Material Design You improvements. Licensed under Apache 2.0. This project is directly based on TachiyomiJ2K.
 - **[Mihon](https://github.com/mihonapp/mihon)** — Reference implementation for the extension loading and runtime compatibility subsystems.
 - **[Keiyoushi](https://github.com/keiyoushi/extensions-source)** — The extension ecosystem this app targets.
+
+## Contributors
+
+- **[theordinaryguy23](https://github.com/theordinaryguy23)** — project maintainer and development direction.
+- **Flop (OpenAI AI assistant)** — AI-assisted Android auditing, stability engineering and release QA for v1.9.7, under the maintainer’s direction.
+
+This attribution does not imply a separate human GitHub account.
 
 ## License
 

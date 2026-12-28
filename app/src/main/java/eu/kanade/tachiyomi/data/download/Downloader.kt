@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.download
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -18,6 +19,7 @@ import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.data.download.model.DownloadQueue
 import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.network.HttpException
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.UnmeteredSource
 import eu.kanade.tachiyomi.source.model.Page
@@ -32,29 +34,25 @@ import eu.kanade.tachiyomi.util.system.launchNow
 import eu.kanade.tachiyomi.util.system.withIOContext
 import eu.kanade.tachiyomi.util.system.withUIContext
 import kotlinx.coroutines.CancellationException
-import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.asFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapMerge
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.runBlocking
-import okhttp3.Response
 import rx.Observable
 import rx.Subscription
 import rx.android.schedulers.AndroidSchedulers
 import rx.schedulers.Schedulers
 import timber.log.Timber
 import uy.kohesive.injekt.injectLazy
-import java.io.BufferedOutputStream
 import java.io.File
-import java.util.zip.CRC32
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
+import java.io.IOException
+import java.nio.file.Files
+import java.util.Locale
 
 /**
  * This class is the one in charge of downloading chapters.
@@ -359,6 +357,7 @@ class Downloader(
                     "package:${context.packageName}".toUri(),
                 )
 
+            download.status = Download.State.ERROR
             notifier.onError(
                 context.getString(R.string.external_storage_download_notice),
                 chapName,
@@ -368,9 +367,10 @@ class Downloader(
             return
         }
         val chapterDirname = provider.getChapterDirName(download.chapter)
-        val tmpDir = mangaDir.createDirectory(chapterDirname + TMP_DIR_SUFFIX)
-
         try {
+            val tmpDir = mangaDir.createDirectory(chapterDirname + TMP_DIR_SUFFIX)
+                ?: throw IOException("Could not create chapter staging directory")
+            if (!tmpDir.isDirectory || !tmpDir.exists()) throw IOException("Could not open chapter staging directory")
             // If the page list already exists, start from the file
             val pageList =
                 download.pages ?: run {
@@ -397,9 +397,14 @@ class Downloader(
             // Delete all temporary (unfinished) files
             tmpDir
                 .listFiles()
-                ?.filter { it.name!!.endsWith(".tmp") }
+                ?.filter { it.name.orEmpty().endsWith(".tmp") }
                 ?.forEach { it.delete() }
 
+            // A retry must derive READY from the files on disk, not stale in-memory progress.
+            pageList.forEach {
+                it.status = Page.State.QUEUE
+                it.progress = 0
+            }
             download.status = Download.State.DOWNLOADING
 
             // Get all the URLs to the source images, fetch pages if necessary
@@ -408,6 +413,7 @@ class Downloader(
                 try {
                     page.imageUrl = download.source.getImageUrl(page)
                 } catch (e: Throwable) {
+                    if (e is CancellationException) throw e
                     page.status = Page.State.ERROR
                 }
             }
@@ -427,6 +433,7 @@ class Downloader(
                 }
 
             // Do after download completes
+            currentCoroutineContext().ensureActive()
             ensureSuccessfulDownload(download, mangaDir, tmpDir, chapterDirname)
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
@@ -450,66 +457,101 @@ class Downloader(
         download: Download,
         tmpDir: UniFile,
     ) {
-        // If the image URL is empty, do nothing
-        if (page.imageUrl == null) {
-            return
-        }
-
         val digitCount = (download.pages?.size ?: 0).toString().length.coerceAtLeast(3)
-        val filename = String.format("%0${digitCount}d", page.number)
-        val tmpFile = tmpDir.findFile("$filename.tmp")
-
-        // Delete temp file if it exists
-        tmpFile?.delete()
-
-        // Try to find the image file
-        val imageFile = tmpDir.listFiles()?.find { it.name!!.startsWith("$filename.") || it.name!!.startsWith("${filename}__001") }
-
+        val filename = String.format(Locale.ROOT, "%0${digitCount}d", page.number)
         val chapName = download.chapter.preferredChapterName(context, download.manga, preferences)
         try {
-            // If the image is already downloaded, do nothing. Otherwise download from network
-            val file =
-                when {
-                    imageFile != null -> imageFile
-                    chapterCache.isImageInCache(page.imageUrl!!) ->
-                        moveImageFromCache(
-                            chapterCache.getImageFile(
-                                page.imageUrl!!,
-                            ),
-                            tmpDir,
-                            filename,
-                        )
-                    else -> downloadImage(page, download.source, tmpDir, filename)
-                }
-
-            // When the page is ready, set page path, progress (just in case) and status
-            val success = splitTallImageIfNeeded(page, tmpDir)
-            if (!success) {
-                notifier.onError(
-                    context.getString(R.string.download_notifier_split_failed),
-                    chapName,
-                    download.manga.title,
-                )
+            currentCoroutineContext().ensureActive()
+            // Recheck physical files, including resumed files. Unknown/empty or corrupt pages are
+            // not counted as READY. Keep valid originals if a split was interrupted.
+            val existing = tmpDir.listFiles().orEmpty().filter {
+                DownloadIntegrity.pageNumber(it.name.orEmpty()) == page.number
             }
-            page.uri = file.uri
+            val original = existing.firstOrNull {
+                !it.name.orEmpty().contains("__") && isValidImage(it)
+            }
+            val split = existing.filter { it.name.orEmpty().contains("__") }
+            val validSplit = split.isNotEmpty() && split.all(::isValidImage) &&
+                DownloadIntegrity.isCompleteSplitSet(split.mapNotNull { it.name }, page.number)
+
+            val file = when {
+                original != null -> {
+                    // If both original and splits are present, an earlier split didn't commit.
+                    // The original is still intact, so discard only its incomplete duplicate parts.
+                    existing.filter { it != original }.forEach { deleteStagedFile(it) }
+                    original
+                }
+                validSplit -> {
+                    existing.filter { it !in split }.forEach { deleteStagedFile(it) }
+                    split.minBy { it.name.orEmpty() }
+                }
+                else -> {
+                    existing.forEach { deleteStagedFile(it) }
+                    val url = page.imageUrl ?: throw IOException("Image URL unavailable")
+                    if (chapterCache.isImageInCache(url)) {
+                        val cacheFile = chapterCache.getImageFile(url)
+                        if (cacheFile.isFile && cacheFile.length() > 0 &&
+                            ImageUtil.findImageType { cacheFile.inputStream() } != null
+                        ) {
+                            moveImageFromCache(cacheFile, tmpDir, filename)
+                        } else {
+                            // A broken cache entry cannot satisfy an offline download.
+                            downloadImage(page, download.source, tmpDir, filename)
+                        }
+                    } else {
+                        downloadImage(page, download.source, tmpDir, filename)
+                    }
+                }
+            }
+
+            currentCoroutineContext().ensureActive()
+            val readyFile = if (!file.name.orEmpty().contains("__")) {
+                splitTallImageIfNeeded(file, tmpDir) ?: file
+            } else {
+                file
+            }
+            page.uri = readyFile.uri
             page.progress = 100
             page.status = Page.State.READY
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
-            // Mark this page as error and allow to download the remaining
             page.progress = 0
             page.status = Page.State.ERROR
             notifier.onError(e.message, chapName, download.manga.title)
         }
     }
 
+    private fun isValidImage(file: UniFile): Boolean =
+        file.isFile && file.length() > 0 &&
+            ImageUtil.findImageType { file.openInputStream() } != null
+
+    private fun deleteStagedFile(file: UniFile) {
+        if (file.exists() && !file.delete()) throw IOException("Could not remove invalid staging file")
+    }
+
+    /** Validate bytes and checked rename; never label a partial file as a completed image. */
+    private fun commitImage(tmpFile: UniFile, tmpDir: UniFile, filename: String, expectedLength: Long = -1): UniFile {
+        if (!isValidImage(tmpFile) || (expectedLength >= 0 && tmpFile.length() != expectedLength)) {
+            throw IOException("Invalid or incomplete page image")
+        }
+        val type = ImageUtil.findImageType { tmpFile.openInputStream() }
+            ?: throw IOException("Unsupported image")
+        val finalName = "$filename.${type.extension}"
+        val before = tmpFile.openInputStream().use { DownloadIntegrity.fingerprint(it) }
+        if (tmpDir.findFile(finalName) != null || !tmpFile.renameTo(finalName)) {
+            throw IOException("Could not finalize page image")
+        }
+        val final = tmpDir.findFile(finalName) ?: throw IOException("Page missing after rename")
+        if (!isValidImage(final) || final.openInputStream().use { DownloadIntegrity.fingerprint(it) } != before) {
+            throw IOException("Finalized page image failed integrity validation")
+        }
+        return final
+    }
+
     /**
-     * Downloads the image from network to a file in tmpDir.
-     *
-     * @param page the page to download.
-     * @param source the source of the page.
-     * @param tmpDir the temporary directory of the download.
-     * @param filename the filename of the image.
+     * One attempt per page: OkHttp/source policy owns HTTP retry, not the downloader. A blocked,
+     * challenged, rate-limited or corrupt response must remain failed rather than multiplying
+     * retries per image. On explicit resume, already validated pages remain available.
      */
     private suspend fun downloadImage(
         page: Page,
@@ -519,99 +561,110 @@ class Downloader(
     ): UniFile {
         page.status = Page.State.DOWNLOAD_IMAGE
         page.progress = 0
-        return flow {
-            val response = source.getImage(page)
-            val file = tmpDir.createFile("$filename.tmp")
-            try {
-                response.body?.source()?.saveTo(file.openOutputStream()) ?: throw IOException("Empty response body")
-                val extension = getImageExtension(response, file)
-                file.renameTo("$filename.$extension")
-            } catch (e: Exception) {
-                response.close()
-                file.delete()
-                throw e
-            }
-            emit(file)
-        }
-            // Retry 3 times, waiting 2, 4 and 8 seconds between attempts.
-            .retryWhen { _, attempt ->
-                if (attempt < 3) {
-                    delay((2L shl attempt.toInt()) * 1000)
-                    true
-                } else {
-                    false
+        val tmpName = "$filename.tmp"
+        tmpDir.findFile(tmpName)?.let(::deleteStagedFile)
+        val file = tmpDir.createFile(tmpName) ?: throw IOException("Could not create page staging file")
+        try {
+            source.getImage(page).use { response ->
+                if (!response.isSuccessful) throw HttpException(response.code)
+                if (response.header("cf-mitigated").equals("challenge", ignoreCase = true)) {
+                    throw IOException("Source requires verification before downloading")
                 }
-            }.first()
+                val body = response.body ?: throw IOException("Empty response body")
+                val size = body.contentLength()
+                body.source().saveTo(file.openOutputStream())
+                currentCoroutineContext().ensureActive()
+                return commitImage(file, tmpDir, filename, size)
+            }
+        } catch (e: Throwable) {
+            // Do not delete a committed image: only its .tmp name is safe to remove.
+            runCatching { tmpDir.findFile(tmpName)?.delete() }
+            throw e
+        }
     }
 
-    /**
-     * Copies the image from cache to file in tmpDir.
-     *
-     * @param cacheFile the file from cache.
-     * @param tmpDir the temporary directory of the download.
-     * @param filename the filename of the image.
-     */
+    /** Keep source cache until chapter image has been successfully committed. */
     private fun moveImageFromCache(
         cacheFile: File,
         tmpDir: UniFile,
         filename: String,
     ): UniFile {
-        val tmpFile = tmpDir.createFile("$filename.tmp")
-        cacheFile.inputStream().use { input ->
-            tmpFile.openOutputStream().use { output ->
-                input.copyTo(output)
+        val tmpName = "$filename.tmp"
+        tmpDir.findFile(tmpName)?.let(::deleteStagedFile)
+        val tmpFile = tmpDir.createFile(tmpName) ?: throw IOException("Could not create page staging file")
+        try {
+            cacheFile.inputStream().use { input ->
+                tmpFile.openOutputStream().use { output -> input.copyTo(output) }
             }
+            val final = commitImage(tmpFile, tmpDir, filename, cacheFile.length())
+            cacheFile.delete()
+            return final
+        } catch (e: Throwable) {
+            runCatching { tmpDir.findFile(tmpName)?.delete() }
+            throw e
         }
-        val extension = ImageUtil.findImageType(cacheFile.inputStream()) ?: return tmpFile
-        tmpFile.renameTo("$filename.${extension.extension}")
-        cacheFile.delete()
-        return tmpFile
     }
 
     /**
-     * Returns the extension of the downloaded image from the network response, or if it's null,
-     * analyze the file. If everything fails, assume it's a jpg.
-     *
-     * @param response the network response of the image.
-     * @param file the file where the image is already downloaded.
+     * Split tall images in a cache staging directory; retain the source page until every split
+     * is validated and committed. If splitting is not possible, reading the full page is safe.
      */
-    private fun getImageExtension(
-        response: Response,
-        file: UniFile,
-    ): String {
-        // Read content type if available.
-        val mime =
-            response.body?.contentType()?.let { ct -> "${ct.type}/${ct.subtype}" }
-                // Else guess from the uri.
-                ?: context.contentResolver.getType(file.uri)
-                // Else read magic numbers.
-                ?: ImageUtil.findImageType { file.openInputStream() }?.mime
-
-        return ImageUtil.getExtensionFromMimeType(mime)
-    }
-
-    private fun splitTallImageIfNeeded(
-        page: Page,
-        tmpDir: UniFile,
-    ): Boolean {
-        if (!preferences.splitTallImages().get()) return true
-
-        val filename = String.format("%03d", page.number)
-        val imageFile =
-            tmpDir.listFiles()?.find { it.name!!.startsWith(filename) }
-                ?: throw Error(context.getString(R.string.download_notifier_split_page_not_found, page.number))
-        val imageFilePath =
-            imageFile.filePath
-                ?: throw Error(context.getString(R.string.download_notifier_split_page_not_found, page.number))
-
-        // check if the original page was previously split before then skip.
-        if (imageFile.name!!.contains("__")) return true
-
-        return try {
-            ImageUtil.splitTallImage(imageFile, imageFilePath)
+    private fun splitTallImageIfNeeded(imageFile: UniFile, tmpDir: UniFile): UniFile? {
+        if (!preferences.splitTallImages().get()) return null
+        val imageName = imageFile.name ?: return null
+        val dimensions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        val shouldSplit = runCatching {
+            imageFile.openInputStream().use { BitmapFactory.decodeStream(it, null, dimensions) }
+            dimensions.outWidth > 0 && dimensions.outHeight / dimensions.outWidth > 3
+        }.getOrDefault(false)
+        if (!shouldSplit) return null
+        val stem = imageName.substringBeforeLast(".")
+        val staging = try {
+            Files.createTempDirectory(context.cacheDir.toPath(), "chapter-split-").toFile()
+        } catch (error: IOException) {
+            Timber.w(error, "Keeping original page; no split staging available")
+            return null
+        }
+        val committed = mutableListOf<UniFile>()
+        try {
+            val stagedImage = File(staging, imageName)
+            imageFile.openInputStream().use { input ->
+                stagedImage.outputStream().use { output -> input.copyTo(output) }
+            }
+            val stagedUniFile = UniFile.fromFile(stagedImage) ?: return null
+            if (!ImageUtil.splitTallImage(stagedUniFile, stagedImage.absolutePath) || stagedImage.exists()) {
+                return null // not tall, unsupported, or split failed; original remains.
+            }
+            val parts = staging.listFiles().orEmpty().filter { it.name.startsWith("${stem}__") }
+                .sortedBy { it.name }
+            val pageNumber = DownloadIntegrity.pageNumber(imageName)
+            if (parts.isEmpty() || !DownloadIntegrity.isCompleteSplitSet(parts.map { it.name }, pageNumber)) {
+                throw IOException("Incomplete page split")
+            }
+            parts.forEach { part ->
+                val partStem = part.name.substringBeforeLast(".")
+                val tmpName = "$partStem.tmp"
+                tmpDir.findFile(tmpName)?.let(::deleteStagedFile)
+                val tmp = tmpDir.createFile(tmpName) ?: throw IOException("Could not create split staging file")
+                part.inputStream().use { input -> tmp.openOutputStream().use { input.copyTo(it) } }
+                val final = commitImage(tmp, tmpDir, partStem, part.length())
+                committed.add(final)
+            }
+            // At this point the split is committed. If deletion fails, retain the full original
+            // and remove duplicate split pages rather than presenting a duplicate to the reader.
+            if (!imageFile.delete()) throw IOException("Could not finalize page split")
+            return committed.first()
         } catch (e: Exception) {
-            Timber.e(e)
-            false
+            Timber.w(e, "Keeping original page after split failure")
+            if (imageFile.exists()) {
+                committed.forEach { it.delete() }
+                tmpDir.listFiles().orEmpty().filter { it.name.orEmpty().startsWith("${stem}__") }
+                    .forEach { it.delete() }
+                return null
+            }
+            throw e
+        } finally {
+            staging.deleteRecursively()
         }
     }
 
@@ -629,83 +682,101 @@ class Downloader(
         tmpDir: UniFile,
         dirname: String,
     ) {
-        // Page list hasn't been initialized
-        val downloadPageCount = download.pages?.size ?: return
-        // Ensure that all pages has been downloaded
-        if (download.downloadedImages < downloadPageCount) return
-        // Ensure that the chapter folder has all the pages
-        val downloadedImagesCount =
-            tmpDir.listFiles().orEmpty().count {
-                val fileName = it.name.orEmpty()
-                when {
-                    fileName in listOf(/*COMIC_INFO_FILE, */NOMEDIA_FILE) -> false
-                    fileName.endsWith(".tmp") -> false
-                    // Only count the first split page and not the others
-                    fileName.contains("__") && !fileName.endsWith("__001.jpg") -> false
-                    else -> true
+        val downloadPageCount = download.pages?.size ?: 0
+        if (downloadPageCount == 0 || download.downloadedImages != downloadPageCount) {
+            throw IOException("Chapter still has missing pages")
+        }
+        val files = chapterImageFiles(tmpDir, downloadPageCount)
+        val fingerprints = files.associate { file ->
+            file.name!! to file.openInputStream().use { DownloadIntegrity.fingerprint(it) }
+        }
+        if (preferences.saveChaptersAsCBZ().get()) {
+            archiveChapter(mangaDir, dirname, tmpDir, files, fingerprints)
+        } else {
+            val existing = mangaDir.findFile(dirname)
+            if (existing != null) {
+                // A process may have stopped after committing but before clearing its queue.
+                val actual = chapterImageFiles(existing, downloadPageCount).associate {
+                    it.name!! to it.openInputStream().use { input -> DownloadIntegrity.fingerprint(input) }
                 }
+                if (actual != fingerprints) throw IOException("Existing chapter differs from staging files")
+                tmpDir.delete()
+            } else if (!tmpDir.renameTo(dirname)) {
+                throw IOException("Could not finalize chapter directory")
             }
-
-        download.status =
-            if (downloadedImagesCount == downloadPageCount) {
-                // TODO: Uncomment when #8537 is resolved
-//            val chapterUrl = download.source.getChapterUrl(download.chapter)
-//            createComicInfoFile(
-//                tmpDir,
-//                download.manga,
-//                download.chapter.toDomainChapter()!!,
-//                chapterUrl,
-//            )
-
-                // Only rename the directory if it's downloaded
-                if (preferences.saveChaptersAsCBZ().get()) {
-                    archiveChapter(mangaDir, dirname, tmpDir)
-                } else {
-                    tmpDir.renameTo(dirname)
+            val final = mangaDir.findFile(dirname) ?: throw IOException("Final chapter directory missing")
+            try {
+                val actual = chapterImageFiles(final, downloadPageCount).associate {
+                    it.name!! to it.openInputStream().use { stream -> DownloadIntegrity.fingerprint(stream) }
                 }
-                cache.addChapter(dirname, download.manga)
-
-                DiskUtil.createNoMediaFile(tmpDir, context)
-
-                Download.State.DOWNLOADED
-            } else {
-                Download.State.ERROR
+                if (actual != fingerprints) throw IOException("Final chapter pages changed during rename")
+            } catch (error: Exception) {
+                // Never delete the directory on validation failure. Restore the staging name
+                // when safe so the next explicit retry can recover the original files.
+                if (existing == null && mangaDir.findFile(dirname + TMP_DIR_SUFFIX) == null) {
+                    runCatching { final.renameTo(dirname + TMP_DIR_SUFFIX) }
+                }
+                throw error
             }
+            runCatching { DiskUtil.createNoMediaFile(final, context) }.onFailure { Timber.w(it) }
+        }
+        cache.addChapter(dirname, download.manga)
+        download.status = Download.State.DOWNLOADED
+    }
+
+    private fun chapterImageFiles(directory: UniFile, pageCount: Int): List<UniFile> {
+        val files = directory.listFiles()?.toList() ?: throw IOException("Could not list chapter directory")
+        val images = files.filter { it.name != NOMEDIA_FILE }
+        if (images.any { !isValidImage(it) } ||
+            !DownloadIntegrity.isCompletePageSet(images.mapNotNull { it.name }, pageCount)
+        ) {
+            throw IOException("Incomplete or invalid chapter images")
+        }
+        return images.sortedBy { it.name }
     }
 
     /**
-     * Archive the chapter pages as a CBZ.
+     * Write and verify a staging CBZ, check the final name, then verify the actual final archive
+     * before deleting source pages. A failed rename or read never consumes the chapter.
      */
     private fun archiveChapter(
         mangaDir: UniFile,
         dirname: String,
         tmpDir: UniFile,
+        files: List<UniFile>,
+        fingerprints: Map<String, DownloadIntegrity.Fingerprint>,
     ) {
-        val zip = mangaDir.createFile("$dirname.cbz$TMP_DIR_SUFFIX")
-        ZipOutputStream(BufferedOutputStream(zip.openOutputStream())).use { zipOut ->
-            zipOut.setMethod(ZipEntry.STORED)
-
-            tmpDir.listFiles()?.forEach { img ->
-                img.openInputStream().use { input ->
-                    val data = input.readBytes()
-                    val size = img.length()
-                    val entry =
-                        ZipEntry(img.name).apply {
-                            val crc =
-                                CRC32().apply {
-                                    update(data)
-                                }
-                            setCrc(crc.value)
-
-                            compressedSize = size
-                            setSize(size)
-                        }
-                    zipOut.putNextEntry(entry)
-                    zipOut.write(data)
-                }
-            }
+        val finalName = "$dirname.cbz"
+        if (mangaDir.findFile(finalName) != null) {
+            // Handles process death between successful archive commit and source cleanup.
+            val existing = mangaDir.findFile(finalName)!!
+            DownloadIntegrity.verifyArchive({ existing.openInputStream() }, existing.length(), fingerprints)
+            tmpDir.delete()
+            return
         }
-        zip.renameTo("$dirname.cbz")
+        val stageName = "$finalName$TMP_DIR_SUFFIX"
+        mangaDir.findFile(stageName)?.let(::deleteStagedFile)
+        val zip = mangaDir.createFile(stageName) ?: throw IOException("Could not create CBZ staging file")
+        val sources = files.associate { file ->
+            file.name!! to DownloadIntegrity.InputSupplier { file.openInputStream() }
+        }
+        DownloadIntegrity.writeArchive(zip.openOutputStream(), sources, fingerprints)
+        DownloadIntegrity.verifyArchive({ zip.openInputStream() }, zip.length(), fingerprints)
+        val stageFingerprint = zip.openInputStream().use { DownloadIntegrity.fingerprint(it) }
+        if (!zip.renameTo(finalName)) throw IOException("Could not finalize CBZ")
+        val final = mangaDir.findFile(finalName) ?: throw IOException("Final CBZ missing")
+        try {
+            if (final.openInputStream().use { DownloadIntegrity.fingerprint(it) } != stageFingerprint) {
+                throw IOException("Final CBZ bytes changed during rename")
+            }
+            // The verified staging archive and final archive have identical size/CRC.
+            // No second ZIP scan is needed; this also avoids re-reading every page on SD.
+        } catch (error: Exception) {
+            // A corrupt final file would be discoverable as a download. Return it to staging
+            // rather than allowing a false success, and retain all source pages regardless.
+            if (mangaDir.findFile(stageName) == null) runCatching { final.renameTo(stageName) }
+            throw error
+        }
         tmpDir.delete()
     }
 

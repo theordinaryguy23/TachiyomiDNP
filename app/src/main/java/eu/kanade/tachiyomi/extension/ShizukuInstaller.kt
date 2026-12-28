@@ -23,6 +23,7 @@ import uy.kohesive.injekt.injectLazy
 import java.io.BufferedReader
 import java.io.InputStream
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 class ShizukuInstaller(
@@ -33,6 +34,9 @@ class ShizukuInstaller(
 
     private var waitingInstall = AtomicReference<Entry>(null)
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val closed = AtomicBoolean(false)
+    private val receivedEntry = AtomicBoolean(false)
+    private val activeProcess = AtomicReference<Process?>(null)
 
     private val cancelReceiver =
         object : BroadcastReceiver() {
@@ -81,14 +85,13 @@ class ShizukuInstaller(
             }
         }
 
-    var ready = false
+    @Volatile var ready = false
 
     init {
-        Shizuku.addBinderDeadListener(shizukuDeadListener)
         require(Shizuku.pingBinder() && (context.isPackageInstalled(shizukuPkgName) || Sui.isSui())) {
-            finishedQueue(this)
             context.getString(R.string.ext_installer_shizuku_stopped)
         }
+        Shizuku.addBinderDeadListener(shizukuDeadListener)
         ready =
             if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
                 true
@@ -101,9 +104,9 @@ class ShizukuInstaller(
 
     @Suppress("BlockingMethodInNonBlockingContext")
     fun processEntry(entry: Entry) {
-        extensionManager.setInstalling(entry.pkgName, entry.uri.hashCode())
         ioScope.launch {
             var sessionId: String? = null
+            var success = false
             try {
                 val size = context.getUriSize(entry.uri) ?: throw IllegalStateException()
                 context.contentResolver.openInputStream(entry.uri)!!.use {
@@ -114,6 +117,7 @@ class ShizukuInstaller(
                             "pm install-create -r -i ${context.packageName} -S $size"
                         }
                     val createResult = exec(createCommand)
+                    check(createResult.resultCode == 0) { "Failed to create install session" }
                     sessionId = SESSION_ID_REGEX.find(createResult.out)?.value
                         ?: throw RuntimeException("Failed to create install session")
 
@@ -127,14 +131,20 @@ class ShizukuInstaller(
                         throw RuntimeException("Failed to commit install session $sessionId")
                     }
 
-                    continueQueue(true)
+                    success = true
                 }
             } catch (e: Exception) {
-                Timber.e(e, "Failed to install extension ${entry.downloadId} ${entry.uri}")
-                if (sessionId != null) {
-                    exec("pm install-abandon $sessionId")
+                Timber.e(e, "Failed to install extension ${entry.downloadId}")
+            } finally {
+                if (!success && sessionId != null) {
+                    try {
+                        // Best effort cleanup even if permission/binder/process disappeared.
+                        exec("pm install-abandon $sessionId", cleanup = true)
+                    } catch (e: Exception) {
+                        Timber.w(e, "Could not abandon Shizuku install session")
+                    }
                 }
-                continueQueue(false)
+                completeEntry(entry, success)
             }
         }
     }
@@ -146,102 +156,113 @@ class ShizukuInstaller(
      * @see ready
      */
     fun checkQueue() {
-        if (!ready) {
-            return
+        if (!ready || closed.get()) return
+        val next = synchronized(queue) {
+            if (waitingInstall.get() != null) return
+            queue.firstOrNull()?.also {
+                waitingInstall.set(it)
+                queue.removeAt(0)
+            }
         }
-        if (queue.isEmpty()) {
+        if (next != null) {
+            processEntry(next)
+        } else if (receivedEntry.get()) {
+            // Permission may be granted synchronously before the caller enqueues its first APK.
+            finishedQueue(this)
+        }
+    }
+
+    private fun completeEntry(entry: Entry, succeeded: Boolean) {
+        // A process from a cancelled operation cannot claim the next entry's result.
+        if (waitingInstall.compareAndSet(entry, null)) {
+            // Complete queue teardown before notifying the enclosing install mutex, otherwise
+            // a new request could re-enter this instance while the old queue is being destroyed.
+            checkQueue()
+            extensionManager.setInstallationResult(entry.downloadId, succeeded)
+        }
+    }
+
+    fun continueQueue(succeeded: Boolean) {
+        waitingInstall.get()?.let { completeEntry(it, succeeded) }
+    }
+
+    fun addToQueue(downloadId: Long, pkgName: String, uri: Uri) {
+        val added = synchronized(queue) {
+            if (closed.get()) {
+                false
+            } else {
+                receivedEntry.set(true)
+                queue.add(Entry(downloadId, pkgName, uri))
+            }
+        }
+        if (added) checkQueue() else extensionManager.setInstallationResult(downloadId, false)
+    }
+
+    private fun cancelQueue(downloadId: Long) = cancelDownload(downloadId)
+
+    /** Cancels only the requested operation, including a process waiting on a dead binder. */
+    fun cancelDownload(downloadId: Long) {
+        val active = waitingInstall.get()
+        if (active?.downloadId == downloadId) {
+            // The enclosing ExtensionInstaller serializes all installs. Shut down the
+            // process/queue rather than allowing the old command to run against a new request.
             finishedQueue(this)
             return
         }
-        val nextEntry = queue.first()
-        if (waitingInstall.compareAndSet(null, nextEntry)) {
-            queue.removeFirst()
-            processEntry(nextEntry)
+        val removed = synchronized(queue) {
+            queue.firstOrNull { it.downloadId == downloadId }?.also { queue.remove(it) }
         }
-    }
-
-    /**
-     * Tells the queue to continue processing the next entry and updates the install step
-     * of the completed entry ([waitingInstall]) to [ExtensionManager].
-     *
-     * @param resultStep new install step for the processed entry.
-     * @see waitingInstall
-     */
-    fun continueQueue(succeeded: Boolean) {
-        val completedEntry = waitingInstall.getAndSet(null)
-        if (completedEntry != null) {
-            extensionManager.setInstallationResult(completedEntry.pkgName, succeeded)
-            checkQueue()
-        }
-    }
-
-    /**
-     * Add an item to install queue.
-     *
-     * @param downloadId Download ID as known by [ExtensionManager]
-     * @param uri Uri of APK to install
-     */
-    fun addToQueue(
-        downloadId: Long,
-        pkgName: String,
-        uri: Uri,
-    ) {
-        queue.add(Entry(downloadId, pkgName, uri))
+        if (removed != null) extensionManager.setInstallationResult(removed.downloadId, false)
         checkQueue()
     }
 
-    /**
-     * Cancels queue for the provided download ID if exists.
-     *
-     * @param downloadId Download ID as known by [ExtensionManager]
-     */
-    private fun cancelQueue(downloadId: Long) {
-        val waitingInstall = this.waitingInstall.get()
-        val toCancel = queue.find { it.downloadId == downloadId } ?: waitingInstall ?: return
-        if (cancelEntry(toCancel)) {
-            queue.remove(toCancel)
-            if (waitingInstall == toCancel) {
-                // Currently processing removed entry, continue queue
-                this.waitingInstall.set(null)
-                checkQueue()
-            }
-            queue.forEach { extensionManager.setInstallationResult(it.pkgName, false) }
-//            extensionManager.up(downloadId, InstallStep.Idle)
-        }
-    }
-
-    // Don't cancel if entry is already started installing
     fun cancelEntry(entry: Entry): Boolean = getActiveEntry() != entry
 
     fun getActiveEntry(): Entry? = waitingInstall.get()
 
     fun onDestroy() {
+        if (!closed.compareAndSet(false, true)) return
+        ready = false
         Shizuku.removeBinderDeadListener(shizukuDeadListener)
         Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
+        try {
+            activeProcess.getAndSet(null)?.destroy()
+        } catch (_: Exception) {
+        }
         ioScope.cancel()
         try {
             LocalBroadcastManager.getInstance(context).unregisterReceiver(cancelReceiver)
         } catch (_: Exception) {
         }
-        synchronized(queue) {
-            queue.forEach { extensionManager.setInstallationResult(it.pkgName, false) }
-            queue.clear()
-        }
-        waitingInstall.set(null)
+        val pending = synchronized(queue) { queue.toList().also { queue.clear() } }
+        pending.forEach { extensionManager.setInstallationResult(it.downloadId, false) }
+        waitingInstall.getAndSet(null)?.let { extensionManager.setInstallationResult(it.downloadId, false) }
     }
 
     private fun exec(
         command: String,
         stdin: InputStream? = null,
+        cleanup: Boolean = false,
     ): ShellResult {
+        check(cleanup || !closed.get()) { "Shizuku installer was cancelled" }
         @Suppress("DEPRECATION")
         val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
-        if (stdin != null) {
-            process.outputStream.use { stdin.copyTo(it) }
+        if (!cleanup) activeProcess.set(process)
+        try {
+            check(cleanup || !closed.get()) { "Shizuku installer was cancelled" }
+            if (stdin != null) {
+                process.outputStream.use { stdin.copyTo(it) }
+            }
+            val output = process.inputStream.bufferedReader().use(BufferedReader::readText)
+            val resultCode = process.waitFor()
+            return ShellResult(resultCode, output)
+        } finally {
+            activeProcess.compareAndSet(process, null)
+            try {
+                process.destroy()
+            } catch (_: Exception) {
+            }
         }
-        val output = process.inputStream.bufferedReader().use(BufferedReader::readText)
-        val resultCode = process.waitFor()
-        return ShellResult(resultCode, output)
     }
 
     private data class ShellResult(
@@ -253,7 +274,7 @@ class ShizukuInstaller(
         const val shizukuPkgName = "moe.shizuku.privileged.api"
         const val downloadLink = "https://shizuku.rikka.app/download"
         private const val SHIZUKU_PERMISSION_REQUEST_CODE = 14045
-        private val SESSION_ID_REGEX = Regex("(?<=\\[).+?(?=])")
+        private val SESSION_ID_REGEX = Regex("(?<=\\[)[0-9]+(?=])")
 
         fun isShizukuRunning(): Boolean = Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
     }

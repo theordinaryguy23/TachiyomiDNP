@@ -18,7 +18,6 @@ import eu.kanade.tachiyomi.source.SourceFactory
 import eu.kanade.tachiyomi.util.lang.Hash
 import eu.kanade.tachiyomi.util.system.ChildFirstPathClassLoader
 import eu.kanade.tachiyomi.util.system.withIOContext
-import eu.kanade.tachiyomi.util.storage.copyAndSetReadOnlyTo
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -62,50 +61,84 @@ internal object ExtensionLoader {
 
     private fun getPrivateExtensionDir(context: Context) = File(context.filesDir, "exts")
 
+    internal data class ArchiveIdentity(
+        val packageName: String,
+        val versionCode: Long,
+        val signatures: Set<String>,
+    )
+
+    private fun getArchiveIdentity(context: Context, file: File): ArchiveIdentity? {
+        val info = context.packageManager.getPackageArchiveInfo(file.absolutePath, PACKAGE_FLAGS)
+            ?.takeIf { isPackageAnExtension(it) } ?: return null
+        val versionName = info.versionName ?: return null
+        val libVersion = info.applicationInfo?.metaData?.getFloat(METADATA_EXTENSION_LIB)
+            ?.takeUnless { it == 0.0f }?.toString()?.toDoubleOrNull()
+            ?: versionName.substringBeforeLast('.').toDoubleOrNull()
+        if (libVersion == null || libVersion !in SUPPORTED_LIB_VERSIONS) return null
+        val signatures = getSignatures(info)?.toSet()?.takeUnless { it.isEmpty() } ?: return null
+        return ArchiveIdentity(info.packageName, PackageInfoCompat.getLongVersionCode(info), signatures)
+    }
+
+    /** Reject wrong package/version, unsigned/incompatible APKs and unsafe signer changes. */
+    fun validateDownloadedExtension(
+        context: Context,
+        file: File,
+        expectedPackageName: String,
+        expectedVersionCode: Long,
+    ): ArchiveIdentity? {
+        val identity = getArchiveIdentity(context, file) ?: return null
+        if (identity.packageName != expectedPackageName || identity.versionCode != expectedVersionCode) return null
+        val current = getExtensionPackageInfoFromPkgName(context, expectedPackageName)
+        if (current != null) {
+            val oldSignatures = getSignatures(current)?.toSet()?.takeUnless { it.isEmpty() } ?: return null
+            if (identity.versionCode < PackageInfoCompat.getLongVersionCode(current) ||
+                !identity.signatures.containsAll(oldSignatures)
+            ) {
+                Timber.e("Extension archive version/signature mismatch for $expectedPackageName")
+                return null
+            }
+        }
+        return identity
+    }
+
+    fun installedExtensionMatches(context: Context, expected: ArchiveIdentity): Boolean {
+        val info = getExtensionPackageInfoFromPkgName(context, expected.packageName) ?: return false
+        return PackageInfoCompat.getLongVersionCode(info) == expected.versionCode &&
+            getSignatures(info)?.toSet() == expected.signatures
+    }
+
     fun installPrivateExtensionFile(
         context: Context,
         file: File,
     ): Boolean {
-        val extension =
-            context.packageManager
-                .getPackageArchiveInfo(file.absolutePath, PACKAGE_FLAGS)
-                ?.takeIf { isPackageAnExtension(it) } ?: return false
-        val currentExtension = getExtensionPackageInfoFromPkgName(context, extension.packageName)
+        val identity = getArchiveIdentity(context, file) ?: return false
+        return installPrivateExtensionFile(context, file, identity)
+    }
 
-        if (currentExtension != null) {
-            if (PackageInfoCompat.getLongVersionCode(extension) <
-                PackageInfoCompat.getLongVersionCode(currentExtension)
-            ) {
-                Timber.e("Installed extension version is higher. Downgrading is not allowed.")
-                return false
-            }
-
-            val extensionSignatures = getSignatures(extension)
-            if (extensionSignatures.isNullOrEmpty()) {
-                Timber.e("Extension to be installed is not signed.")
-                return false
-            }
-
-            if (!extensionSignatures.containsAll(getSignatures(currentExtension)!!)) {
-                Timber.e("Installed extension signature is not matched.")
-                return false
-            }
+    internal fun installPrivateExtensionFile(
+        context: Context,
+        file: File,
+        expected: ArchiveIdentity,
+    ): Boolean {
+        val identity = validateDownloadedExtension(context, file, expected.packageName, expected.versionCode)
+        if (identity != expected) return false
+        val currentExtension = getExtensionPackageInfoFromPkgName(context, expected.packageName)
+        val target = File(getPrivateExtensionDir(context), "${expected.packageName}.$PRIVATE_EXTENSION_EXTENSION")
+        if (!AtomicExtensionFile.replace(file, target, verify = { getArchiveIdentity(context, it) == expected })) {
+            Timber.e("Failed to atomically replace extension ${expected.packageName}")
+            return false
         }
-
-            val target = File(getPrivateExtensionDir(context), "${extension.packageName}.$PRIVATE_EXTENSION_EXTENSION")
-            return try {
-                file.copyAndSetReadOnlyTo(target, overwrite = true)
-                if (currentExtension != null) {
-                ExtensionInstallReceiver.notifyReplaced(context, extension.packageName)
+        // A notification failure must never remove a successfully committed APK.
+        try {
+            if (currentExtension != null) {
+                ExtensionInstallReceiver.notifyReplaced(context, expected.packageName)
             } else {
-                ExtensionInstallReceiver.notifyAdded(context, extension.packageName)
+                ExtensionInstallReceiver.notifyAdded(context, expected.packageName)
             }
-            true
         } catch (e: Exception) {
-            Timber.e("Failed to copy extension file.")
-            target.delete()
-            false
+            Timber.w(e, "Extension committed; notification failed for ${expected.packageName}")
         }
+        return true
     }
 
     fun uninstallPrivateExtension(

@@ -3,11 +3,14 @@ package eu.kanade.tachiyomi.data.updater
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.core.content.edit
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.preference.PreferenceManager
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -42,7 +45,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -54,6 +56,7 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
 import java.io.File
+import java.io.IOException
 import java.lang.ref.WeakReference
 
 @OptIn(DelicateCoroutinesApi::class)
@@ -112,13 +115,12 @@ class AppDownloadInstallJob(
 
         val notifyOnInstall = inputData.getBoolean(EXTRA_NOTIFY_ON_INSTALL, false)
 
-        withIOContext {
-            downloadApk(url, notifyOnInstall)
+        return try {
+            if (withIOContext { downloadApk(url, notifyOnInstall) }) Result.success() else Result.failure()
+        } finally {
+            runningCall?.cancel()
+            if (instance?.get() === this) instance = null
         }
-
-        runningCall?.cancel()
-        instance = null
-        return Result.success()
     }
 
     /**
@@ -129,7 +131,7 @@ class AppDownloadInstallJob(
     private suspend fun downloadApk(
         url: String,
         notifyOnInstall: Boolean,
-    ) = coroutineScope {
+    ): Boolean = coroutineScope {
         val progressListener =
             object : ProgressListener {
                 // Progress of the download
@@ -153,41 +155,85 @@ class AppDownloadInstallJob(
                 }
             }
 
+        var partial: File? = null
         try {
-            // Download the new update.
-            val call = network.client.newCachelessCallWithProgress(GET(url), progressListener)
+            val updateDirectory = File(context.cacheDir, "app_updates")
+            check(updateDirectory.isDirectory || updateDirectory.mkdirs()) { "Could not create update directory" }
+            // Do not expose an incomplete APK through the provider or overwrite another session.
+            val stagingDirectory = File(context.cacheDir, "app_updates_staging")
+            check(stagingDirectory.isDirectory || stagingDirectory.mkdirs()) { "Could not create update staging directory" }
+            val staged = File.createTempFile("update-", ".apk", stagingDirectory)
+            partial = staged
+            val call = network.secureClient.newCachelessCallWithProgress(GET(url), progressListener)
             runningCall = call
-            val response = call.await()
-            if (isStopped) {
-                cancel()
-                return@coroutineScope
+            call.await().use { response ->
+                if (!response.isSuccessful) throw IOException("Update download failed (HTTP ${response.code})")
+                val body = response.body ?: throw IOException("Empty response body")
+                val expectedSize = body.contentLength()
+                body.source().saveTo(staged.outputStream())
+                if (expectedSize >= 0L && staged.length() != expectedSize) throw IOException("Incomplete update download")
             }
+            if (isStopped) throw CancellationException("Update cancelled")
+            verifyUpdateArchive(staged)
+            val apkFile = File(updateDirectory, "${staged.nameWithoutExtension}.apk")
+            if (!staged.renameTo(apkFile) || !apkFile.isFile) throw IOException("Could not finalize verified update")
+            partial = null
 
-            // File where the apk will be saved.
-            val apkFile = File(context.externalCacheDir, "update.apk")
-
-            if (response.isSuccessful) {
-                response.body?.source()?.saveTo(apkFile.outputStream()) ?: throw Exception("Empty response body")
-            } else {
-                response.close()
-                throw Exception("Unsuccessful response")
-            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 startInstalling(apkFile, notifyOnInstall)
             } else {
                 notifier.onDownloadFinished(apkFile.getUriCompat(context))
             }
+            true
         } catch (error: Exception) {
             Timber.e(error)
-            if (error is CancellationException ||
-                isStopped ||
+            if (error is CancellationException || isStopped ||
                 (error is StreamResetException && error.errorCode == ErrorCode.CANCEL)
             ) {
                 notifier.cancel()
+                if (error is CancellationException) throw error
             } else {
                 notifier.onDownloadError(url)
             }
+            false
+        } finally {
+            partial?.delete()
         }
+    }
+
+    // Preflight only; Android's PackageInstaller remains the final signature authority.
+    @Suppress("DEPRECATION")
+    private fun verifyUpdateArchive(file: File) {
+        val manager = context.packageManager
+        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            PackageManager.GET_SIGNING_CERTIFICATES
+        } else {
+            PackageManager.GET_SIGNATURES
+        }
+        val current = manager.getPackageInfo(context.packageName, flags)
+        val candidate = manager.getPackageArchiveInfo(file.absolutePath, flags)
+            ?: throw IOException("Invalid update APK")
+        if (candidate.packageName != current.packageName ||
+            PackageInfoCompat.getLongVersionCode(candidate) <= PackageInfoCompat.getLongVersionCode(current)
+        ) throw IOException("Update APK package or version does not match")
+
+        fun activeSigners(info: PackageInfo): Set<String> =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.signingInfo?.apkContentsSigners.orEmpty()
+            } else {
+                info.signatures.orEmpty()
+            }.map { it.toCharsString() }.toSet()
+
+        val installed = activeSigners(current)
+        val next = activeSigners(candidate)
+        val lineage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+            candidate.signingInfo?.hasMultipleSigners() == false
+        ) {
+            candidate.signingInfo?.signingCertificateHistory.orEmpty().map { it.toCharsString() }.toSet()
+        } else {
+            emptySet()
+        }
+        if (!UpdateSigningPolicy.accepts(installed, next, lineage)) throw IOException("Update APK signer does not match")
     }
 
     @RequiresApi(31)
@@ -195,44 +241,49 @@ class AppDownloadInstallJob(
         file: File,
         notifyOnInstall: Boolean,
     ) {
+        val packageInstaller = context.packageManager.packageInstaller
+        var uncommittedSession: Int? = null
         try {
-            val packageInstaller = context.packageManager.packageInstaller
-            val data = file.inputStream()
-
             val params =
                 PackageInstaller.SessionParams(
                     PackageInstaller.SessionParams.MODE_FULL_INSTALL,
                 )
+            params.setAppPackageName(context.packageName)
             params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             val sessionId = packageInstaller.createSession(params)
-            val session = packageInstaller.openSession(sessionId)
-            session.openWrite("package", 0, -1).use { packageInSession ->
-                data.copyTo(packageInSession)
-            }
-            if (notifyOnInstall) {
-                PreferenceManager.getDefaultSharedPreferences(context).edit {
-                    putBoolean(NOTIFY_ON_INSTALL_KEY, true)
+            uncommittedSession = sessionId
+            packageInstaller.openSession(sessionId).use { session ->
+                file.inputStream().use { data ->
+                    session.openWrite("package", 0, file.length()).use { packageInSession ->
+                        data.copyTo(packageInSession)
+                        session.fsync(packageInSession)
+                    }
                 }
+                if (isStopped) throw CancellationException("Update cancelled")
+                if (notifyOnInstall) {
+                    PreferenceManager.getDefaultSharedPreferences(context).edit {
+                        putBoolean(NOTIFY_ON_INSTALL_KEY, true)
+                    }
+                }
+
+                val newIntent =
+                    Intent(context, AppUpdateBroadcast::class.java)
+                        .setAction(PACKAGE_INSTALLED_ACTION)
+                        .putExtra(EXTRA_NOTIFY_ON_INSTALL, notifyOnInstall)
+                        .putExtra(EXTRA_FILE_URI, file.getUriCompat(context).toString())
+
+                val pendingIntent =
+                    PendingIntent.getBroadcast(
+                        context,
+                        sessionId,
+                        newIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+                    )
+                session.commit(pendingIntent.intentSender)
+                uncommittedSession = null
             }
-
-            val newIntent =
-                Intent(context, AppUpdateBroadcast::class.java)
-                    .setAction(PACKAGE_INSTALLED_ACTION)
-                    .putExtra(EXTRA_NOTIFY_ON_INSTALL, notifyOnInstall)
-                    .putExtra(EXTRA_FILE_URI, file.getUriCompat(context).toString())
-
-            val pendingIntent =
-                PendingIntent.getBroadcast(
-                    context,
-                    -10053,
-                    newIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-                )
-            val statusReceiver = pendingIntent.intentSender
-            session.commit(statusReceiver)
             notifier.onInstalling()
             withContext(Dispatchers.IO) {
-                data.close()
                 // On HyperOS, PackageInstaller is blocked by the OS.
                 // Use a shorter timeout to fall back to manual install faster.
                 val timeoutDelay = if (DeviceUtil.isHyperOS) 3000L else 5000L
@@ -254,8 +305,12 @@ class AppDownloadInstallJob(
                 }
             }
         } catch (error: Exception) {
-            // Either install package can't be found (probably bots) or there's a security exception
-            // with the download manager. Nothing we can workaround.
+            uncommittedSession?.let { runCatching { packageInstaller.abandonSession(it) } }
+            if (error is CancellationException) {
+                PreferenceManager.getDefaultSharedPreferences(context).edit { remove(NOTIFY_ON_INSTALL_KEY) }
+                throw error
+            }
+            // The verified APK remains available for the platform's manual installer.
             context.toast(error.message)
             notifier.cancelInstallNotification()
             notifier.onDownloadFinished(file.getUriCompat(context))

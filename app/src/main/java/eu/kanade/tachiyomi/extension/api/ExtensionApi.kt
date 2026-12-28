@@ -11,6 +11,7 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.parseAs
 import eu.kanade.tachiyomi.util.system.withIOContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -20,6 +21,9 @@ import timber.log.Timber
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import java.io.IOException
 import java.io.ByteArrayInputStream
 import java.util.zip.GZIPInputStream
 
@@ -38,7 +42,17 @@ internal class ExtensionApi {
             if (repos.isEmpty()) {
                 return@withIOContext emptyList()
             }
-            val extensions = repos.flatMap { getExtensions(it) }
+            val extensions = repos.flatMap { configuredRepo ->
+                val legacy = configuredRepo.trim().toHttpUrlOrNull()?.isHttps == false
+                getExtensions(configuredRepo).filter { entry ->
+                    try {
+                        validateRepositoryUrl(entry.apkUrl ?: "${entry.repoUrl}/apk/${entry.apkName}", legacy && entry.repoUrl.toHttpUrlOrNull()?.isHttps == false)
+                        true
+                    } catch (_: IOException) {
+                        false
+                    }
+                }
+            }
 
             if (extensions.isEmpty()) {
                 throw Exception("No extensions found in configured repositories")
@@ -64,13 +78,24 @@ internal class ExtensionApi {
         }
     }
 
+    internal fun validateRepositoryUrl(url: String, allowLegacyHttp: Boolean) {
+        val parsed = url.toHttpUrlOrNull() ?: throw IOException("Invalid extension repository URL")
+        if (!parsed.isHttps && !allowLegacyHttp) throw IOException("HTTPS extension repository required")
+    }
+
+    private fun clientForRepoUrl(url: String, allowLegacyHttp: Boolean): OkHttpClient {
+        validateRepositoryUrl(url, allowLegacyHttp)
+        return if (url.toHttpUrlOrNull()!!.isHttps) networkService.secureClient else networkService.legacyRepoClient
+    }
+
     private suspend fun getExtensions(repoBaseUrl: String): List<Extension.Available> {
         val baseDir = resolveRepoUrl(repoBaseUrl, "")
+        val allowLegacyHttp = repoBaseUrl.trim().toHttpUrlOrNull()?.isHttps == false
 
         // 1. Try repo.json -> check index_v2 -> fetch protobuf
         try {
             val response =
-                networkService.client
+                clientForRepoUrl(resolveRepoUrl(repoBaseUrl, "/repo.json"), allowLegacyHttp)
                     .newCall(GET(resolveRepoUrl(repoBaseUrl, "/repo.json")))
                     .awaitSuccess()
 
@@ -82,25 +107,29 @@ internal class ExtensionApi {
                 val repoInfo = json.decodeFromString<RepoInfo>(text)
                 val indexV2 = repoInfo.indexV2
                 if (indexV2 != null) {
-                    return fetchIndex(resolveRelativeOrAbsoluteUrl(baseDir, indexV2))
+                    return fetchIndex(resolveRelativeOrAbsoluteUrl(baseDir, indexV2), allowLegacyHttp = allowLegacyHttp)
                 }
             }
-        } catch (e: Exception) {
-            Timber.w(e, "Failed to fetch repo.json from $repoBaseUrl")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Timber.w("Failed to fetch repo.json")
         }
 
         // 2. Try index.pb directly
         try {
-            val extensions = fetchIndex(resolveRepoUrl(repoBaseUrl, "/index.pb"))
+            val extensions = fetchIndex(resolveRepoUrl(repoBaseUrl, "/index.pb"), allowLegacyHttp = allowLegacyHttp)
             if (extensions.isNotEmpty()) return extensions
-        } catch (e: Exception) {
-            Timber.w(e, "Failed to fetch index.pb from $repoBaseUrl")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Timber.w("Failed to fetch index.pb")
         }
 
         // 3. Fallback to index.min.json (legacy)
         try {
             val response =
-                networkService.client
+                clientForRepoUrl(resolveRepoUrl(repoBaseUrl, "/index.min.json"), allowLegacyHttp)
                     .newCall(GET(resolveRepoUrl(repoBaseUrl, "/index.min.json")))
                     .awaitSuccess()
 
@@ -112,8 +141,10 @@ internal class ExtensionApi {
                 val extensions = json.decodeFromString<List<ExtensionJsonObject>>(text).toExtensions(baseDir)
                 if (extensions.isNotEmpty()) return extensions
             }
-        } catch (e: Exception) {
-            Timber.w(e, "Failed to fetch index.min.json from $repoBaseUrl")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Timber.w("Failed to fetch index.min.json")
         }
 
         return emptyList()
@@ -121,16 +152,17 @@ internal class ExtensionApi {
 
     private suspend fun fetchIndex(
         url: String,
+        allowLegacyHttp: Boolean,
         depth: Int = 0,
         visited: Set<String> = emptySet(),
     ): List<Extension.Available> {
         if (depth > MAX_INDEX_REDIRECT_DEPTH || url in visited) {
-            Timber.w("Stopping recursive extension index fetch at depth=$depth url=$url")
+            Timber.w("Stopping recursive extension index fetch at depth=$depth")
             return emptyList()
         }
 
         val response =
-            networkService.client
+            clientForRepoUrl(url, allowLegacyHttp)
                 .newCall(GET(url))
                 .awaitSuccess()
 
@@ -148,7 +180,13 @@ internal class ExtensionApi {
                     val indexV2 = repoInfo.indexV2
                     if (indexV2 != null) {
                         val nextUrl = resolveRelativeOrAbsoluteUrl(repoUrl, indexV2)
-                        fetchIndex(nextUrl, depth = depth + 1, visited = visited + url)
+                        fetchIndex(
+                            nextUrl,
+                            // Once upgraded to HTTPS, metadata must not downgrade back to HTTP.
+                            allowLegacyHttp = allowLegacyHttp && url.toHttpUrlOrNull()?.isHttps == false,
+                            depth = depth + 1,
+                            visited = visited + url,
+                        )
                     } else {
                         emptyList()
                     }
@@ -288,9 +326,12 @@ internal class ExtensionApi {
             }
 
 
-    fun getApkUrl(extension: ExtensionManager.ExtensionInfo): String =
-        extension.apkUrl.takeIf { !it.isNullOrEmpty() }
+    fun getApkUrl(extension: ExtensionManager.ExtensionInfo): String {
+        val url = extension.apkUrl.takeIf { !it.isNullOrEmpty() }
             ?: "${extension.repoUrl}/apk/${extension.apkName}"
+        validateRepositoryUrl(url, extension.repoUrl.toHttpUrlOrNull()?.isHttps == false)
+        return url
+    }
 
     private fun ExtensionJsonObject.extractLibVersion(): Double = version.extractLibVersion()
 }

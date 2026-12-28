@@ -1,120 +1,291 @@
-name: Build & Release
+name: Android Build & Release
 
 on:
   push:
-    branches: [ main, develop, beta ]
-    tags: [ 'v*' ]
+    branches: [main, develop, beta, 'release/**']
+    tags: ['v*']
   pull_request:
-    branches: [ main, beta ]
+    branches: [main, beta]
   workflow_dispatch:
     inputs:
-      create_release:
-        description: 'Create a GitHub Release from this build'
+      sign_candidate:
+        description: Build and verify a signed Android candidate (does not publish)
         required: false
-        default: true
+        default: false
         type: boolean
-      release_tag:
-        description: 'Release tag name (used when triggered manually)'
+      create_release:
+        description: Publish an existing matching version tag after manual device QA
         required: false
-        default: 'v1.9.6'
-        type: string
+        default: false
+        type: boolean
       prerelease:
-        description: 'Mark release as pre-release / beta'
+        description: Mark an explicitly approved release as pre-release
         required: false
         default: false
         type: boolean
 
+# Ordinary checks and signed-candidate builds do not need repository write access.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-    - uses: actions/checkout@v4
-      with:
-        fetch-depth: 0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
 
-    - name: Set up JDK 21
-      uses: actions/setup-java@v5
-      with:
-        distribution: 'temurin'
-        java-version: '21'
+      - name: Reject publication requests without an existing version tag
+        if: github.event_name == 'workflow_dispatch' && inputs.create_release && !startsWith(github.ref, 'refs/tags/v')
+        run: |
+          echo "Publishing requires a version tag ref and completed manual device QA." >&2
+          exit 1
 
-    - name: Cache Gradle
-      uses: actions/cache@v4
-      with:
-        path: |
-          ~/.gradle/caches
-          ~/.gradle/wrapper
-        key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
-        restore-keys: |
-          ${{ runner.os }}-gradle-
+      - name: Run release gate fixture tests
+        run: |
+          python3 scripts/test-check-new-lint.py
+          python3 scripts/test-parse-apk-signer.py
 
-    - name: Setup google-services.json
-      env:
-        GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-      run: |
-        if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-          echo "$GOOGLE_SERVICES_JSON" > app/google-services.json
-          echo "google-services.json created from GitHub Secret"
-        elif [ -f "app/src/standard/google-services.json.dummy" ]; then
-          cp app/src/standard/google-services.json.dummy app/google-services.json
-          echo "WARNING: Using dummy google-services.json, Firebase features disabled"
-        fi
+      # Keep untrusted PRs and ordinary compile checks away from release secrets.
+      - name: Use dummy Google services configuration
+        run: cp app/src/standard/google-services.json.dummy app/google-services.json
 
-    - name: Setup release keystore
-      env:
-        KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-        KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-        KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-      run: |
-        if [ -n "$KEYSTORE_BASE64" ]; then
-          echo "$KEYSTORE_BASE64" | base64 -d > app/release.keystore
-          echo "Keystore restored from GitHub Secret"
-          echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> $GITHUB_ENV
-          echo "KEY_ALIAS=$KEY_ALIAS" >> $GITHUB_ENV
-          echo "KEY_PASSWORD=$KEY_PASSWORD" >> $GITHUB_ENV
-        else
-          echo "WARNING: KEYSTORE_BASE64 not set, release APK will be unsigned"
-        fi
+      - name: Run unit tests
+        run: ./gradlew :shared:test :app:testStandardDebugUnitTest --no-daemon --stacktrace
 
-    - name: Grant execute permission for gradlew
-      run: chmod +x gradlew
+      - name: Build Android debug and unsigned release checks
+        run: ./gradlew :app:assembleStandardDebug :app:assembleStandardRelease :app:lintStandardDebug --no-daemon --stacktrace
 
-    - name: Run unit tests
-      run: ./gradlew :shared:test :app:testStandardDebugUnitTest --no-daemon --stacktrace
+      - name: Build pinned v1.9.6 lint and debug baseline
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/tachi-v196-baseline"
+          git worktree add --detach "$baseline" dbcd6c646bef010ee67e4c5d049744ddef782fa7
+          # The original release had stale JDK 17/Microsoft download criteria.
+          # Align only the isolated baseline daemon to the JDK 21 used in both checks.
+          printf 'toolchainVersion=21\n' > "$baseline/gradle/gradle-daemon-jvm.properties"
+          cp "$baseline/app/src/standard/google-services.json.dummy" "$baseline/app/google-services.json"
+          (
+            cd "$baseline"
+            ./gradlew :app:lintStandardDebug :app:assembleStandardDebug --no-daemon --stacktrace
+          )
 
-    - name: Build debug APK
-      run: ./gradlew assembleStandardDebug --no-daemon --stacktrace
+      - name: Reject new Android lint errors and fatals
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/tachi-v196-baseline"
+          python3 scripts/check-new-lint.py \
+            "$baseline/app/build/reports/lint-results-standardDebug.xml" \
+            app/build/reports/lint-results-standardDebug.xml \
+            --base-root "$baseline" --candidate-root "$PWD"
 
-    - name: Build release APK
-      run: ./gradlew assembleStandardRelease --no-daemon --stacktrace
+      - name: Stage emulator debug pair
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/tachi-v196-baseline"
+          mkdir -p "$RUNNER_TEMP/tachi-debug-pair"
+          cp "$baseline/app/build/outputs/apk/standard/debug/TachiyomiDNP-1.9.6-debug-x86_64.apk" "$RUNNER_TEMP/tachi-debug-pair/baseline.apk"
+          version="$(sed -nE 's/^ *const val versionName = "([^"]+)"$/\1/p' buildSrc/src/main/kotlin/Dependencies.kt)"
+          cp "app/build/outputs/apk/standard/debug/TachiyomiDNP-$version-debug-x86_64.apk" "$RUNNER_TEMP/tachi-debug-pair/candidate.apk"
 
-    - name: List release APKs
-      run: ls -la app/build/outputs/apk/standard/release/*.apk
+      - name: Upload debug APKs for testing
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: debug-apk
+          path: app/build/outputs/apk/standard/debug/*.apk
+          if-no-files-found: error
 
-    - name: Upload debug APK
-      uses: actions/upload-artifact@v4
-      with:
-        name: debug-apk
-        path: app/build/outputs/apk/standard/debug/*.apk
+      - name: Upload baseline and candidate debug pair
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: debug-upgrade-pair
+          path: ${{ runner.temp }}/tachi-debug-pair/*.apk
+          if-no-files-found: error
 
-    - name: Upload release APK
-      uses: actions/upload-artifact@v4
-      with:
-        name: release-apk
-        path: app/build/outputs/apk/standard/release/*.apk
+      - name: Upload check-only unsigned release APKs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned-release-check-not-for-install
+          path: app/build/outputs/apk/standard/release/*.apk
+          if-no-files-found: error
 
-    - name: Create Release
-      if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release == true)
-      uses: softprops/action-gh-release@v2
-      with:
-        tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
-        name: TachiyomiDNP ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
-        files: app/build/outputs/apk/standard/release/*.apk
-        generate_release_notes: true
-        prerelease: ${{ inputs.prerelease || contains(github.ref_name, '-b') || contains(inputs.release_tag, '-b') }}
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Preserve test and lint reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: android-check-reports
+          path: |
+            app/build/reports/lint-results-standardDebug.*
+            app/build/reports/tests/
+            app/build/test-results/
+            shared/build/reports/tests/
+            shared/build/test-results/
+            ${{ runner.temp }}/tachi-v196-baseline/app/build/reports/lint-results-standardDebug.*
+          if-no-files-found: ignore
+
+  debug-upgrade-smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: debug-upgrade-pair
+          path: ${{ runner.temp }}/tachi-debug-pair
+      - name: Run offline Android 35 debug upgrade smoke
+        run: |
+          sudo chmod a+rw /dev/kvm
+          scripts/android-upgrade-smoke.sh "$RUNNER_TEMP/tachi-debug-pair/baseline.apk" "$RUNNER_TEMP/tachi-debug-pair/candidate.apk" debug
+      - name: Preserve emulator logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: debug-emulator-evidence
+          path: ${{ runner.temp }}/tachi-emulator-debug/*.log
+          if-no-files-found: ignore
+
+  signed-candidate:
+    # Never expose the keystore to pull requests. Release branch and tag pushes
+    # produce verified candidates only, including when a release tag is pushed.
+    if: >-
+      (github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/v'))) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.sign_candidate || inputs.create_release) &&
+      (startsWith(github.ref, 'refs/heads/release/') || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')))
+    needs: [build, debug-upgrade-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Refuse mismatched release tags
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version="$(sed -nE 's/^ *const val versionName = "([^"]+)"$/\1/p' buildSrc/src/main/kotlin/Dependencies.kt)"
+          test "$GITHUB_REF_NAME" = "v$version"
+
+      - name: Build signed Android candidate
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_FILE: ${{ runner.temp }}/tachi-release.keystore
+        run: |
+          set -euo pipefail
+          for key in GOOGLE_SERVICES_JSON KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [[ -z "${!key}" ]]; then
+              echo "Required signed-candidate secret is missing: $key" >&2
+              exit 1
+            fi
+          done
+          umask 077
+          trap 'rm -f "$KEYSTORE_FILE" app/google-services.json' EXIT
+          printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          # Do not cache the credential-bearing candidate build, nor persist secrets in GITHUB_ENV.
+          ./gradlew :app:assembleStandardRelease --no-daemon --no-build-cache --no-configuration-cache --stacktrace
+
+      - name: Verify every APK against the previous production signer
+        run: |
+          set -euo pipefail
+          baseline="$RUNNER_TEMP/tachi-v196-production.apk"
+          scripts/fetch-android-upgrade-baseline.sh "$baseline"
+          scripts/verify-release-apks.sh app/build/outputs/apk/standard/release "$baseline"
+          (cd app/build/outputs/apk/standard/release && sha256sum *.apk > SHA256SUMS)
+
+      - name: Upload verified signed Android candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed-android-candidate
+          path: |
+            app/build/outputs/apk/standard/release/*.apk
+            app/build/outputs/apk/standard/release/SHA256SUMS
+          if-no-files-found: error
+
+  signed-upgrade-smoke:
+    needs: signed-candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: signed-android-candidate
+          path: ${{ runner.temp }}/signed-tachi
+      - name: Exercise an offline in-place production APK upgrade
+        run: |
+          set -euo pipefail
+          sudo chmod a+rw /dev/kvm
+          version="$(sed -nE 's/^ *const val versionName = "([^"]+)"$/\1/p' buildSrc/src/main/kotlin/Dependencies.kt)"
+          baseline="$RUNNER_TEMP/tachi-v196-production.apk"
+          scripts/fetch-android-upgrade-baseline.sh "$baseline"
+          (cd "$RUNNER_TEMP/signed-tachi" && sha256sum --check SHA256SUMS)
+          scripts/android-upgrade-smoke.sh "$baseline" "$RUNNER_TEMP/signed-tachi/TachiyomiDNP-$version-release-x86_64.apk" release
+      - name: Preserve signed-upgrade evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed-emulator-evidence
+          path: ${{ runner.temp }}/tachi-emulator-release/*.log
+          if-no-files-found: ignore
+
+  publish-approved:
+    # No release is ever created just because main, a release branch, or a tag is pushed.
+    if: github.event_name == 'workflow_dispatch' && inputs.create_release && startsWith(github.ref, 'refs/tags/v')
+    needs: [signed-candidate, signed-upgrade-smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: android-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: signed-android-candidate
+          path: ${{ runner.temp }}/signed-tachi
+      - name: Publish approved existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/signed-tachi"
+          sha256sum --check SHA256SUMS
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release already exists. Refusing to overwrite assets.' >&2
+            exit 1
+          fi
+          args=()
+          if [[ "$PRERELEASE" == true ]]; then args+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "TachiyomiDNP $GITHUB_REF_NAME" --generate-notes "${args[@]}" *.apk SHA256SUMS

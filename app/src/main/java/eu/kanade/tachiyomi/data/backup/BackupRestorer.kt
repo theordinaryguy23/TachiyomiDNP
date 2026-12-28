@@ -31,8 +31,9 @@ import eu.kanade.tachiyomi.source.sourcePreferences
 import eu.kanade.tachiyomi.ui.library.LibrarySort
 import eu.kanade.tachiyomi.util.BackupUtil
 import eu.kanade.tachiyomi.util.system.createFileInCacheDir
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.protobuf.ProtoBuf
 import okio.source
 import uy.kohesive.injekt.Injekt
@@ -63,14 +64,13 @@ class BackupRestorer(
 
     private val errors = mutableListOf<Pair<Date, String>>()
 
-    suspend fun restoreBackup(uri: Uri): Boolean {
+    suspend fun restoreBackup(uri: Uri): Int {
         val startTime = System.currentTimeMillis()
         restoreProgress = 0
         errors.clear()
 
-        if (!performRestore(uri)) {
-            return false
-        }
+        BackupFileValidator().validate(context, uri)
+        performRestore(uri)
 
         val endTime = System.currentTimeMillis()
         val time = endTime - startTime
@@ -78,10 +78,10 @@ class BackupRestorer(
         val logFile = writeErrorLog()
 
         notifier.showRestoreComplete(time, errors.size, logFile.parent, logFile.name)
-        return true
+        return errors.size
     }
 
-    private suspend fun performRestore(uri: Uri): Boolean {
+    private suspend fun performRestore(uri: Uri) {
         val backup = BackupUtil.decodeBackup(context, uri)
 
         restoreAmount = backup.backupManga.size + 3 // +3 for categories, app prefs, source prefs
@@ -95,19 +95,16 @@ class BackupRestorer(
         val backupMaps = backup.backupBrokenSources.map { BackupSource(it.name, it.sourceId) } + backup.backupSources
         sourceMapping = backupMaps.associate { it.sourceId to it.name }
 
-        return coroutineScope {
+        coroutineScope {
+            ensureActive()
             restoreAppPreferences(backup.backupPreferences)
+            ensureActive()
             restoreSourcePreferences(backup.backupSourcePreferences)
-
-            // Restore individual manga
             backup.backupManga.forEach {
-                if (!isActive) {
-                    return@coroutineScope false
-                }
-
+                ensureActive()
                 restoreManga(it, backup.backupCategories)
             }
-            true
+            ensureActive()
         }
         // TODO: optionally trigger online library + tracker update
     }
@@ -167,10 +164,13 @@ class BackupRestorer(
                 // Copy information from manga already in database
                 manga.id = dbManga.id
                 manga.copyFrom(dbManga)
+                manga.favorite = manga.favorite || dbManga.favorite
                 db.insertManga(manga).executeAsBlocking()
                 // Fetch rest of manga information
                 restoreNewManga(manga, chapters, categories, history, tracks, backupCategories, customManga)
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             val sourceName = sourceMapping[manga.source] ?: manga.source.toString()
             errors.add(Date() to "${manga.title} [$sourceName]: ${e.message}")
@@ -202,7 +202,7 @@ class BackupRestorer(
                 it.initialized = it.description != null
                 it.id = db.insertManga(it).executeAsBlocking().insertedId()
             }
-        fetchedManga.id ?: return
+        checkNotNull(fetchedManga.id) { "Could not restore manga" }
 
         restoreChapters(fetchedManga, chapters)
         restoreExtras(fetchedManga, categories, history, tracks, backupCategories, customManga)
@@ -260,7 +260,7 @@ class BackupRestorer(
         customManga: CustomMangaManager.MangaJson?,
     ) {
         restoreCategories(manga, categories, backupCategories)
-        restoreHistoryForManga(history)
+        restoreHistoryForManga(requireNotNull(manga.id), history)
         restoreTrackForManga(manga, tracks)
         customManga?.id = manga.id!!
         customManga?.let { customMangaManager.saveMangaInfo(it) }
@@ -293,11 +293,12 @@ class BackupRestorer(
                 }
         }
 
-        // Update database
-        if (mangaCategoriesToUpdate.isNotEmpty()) {
-            db.deleteOldMangasCategories(listOf(manga)).executeAsBlocking()
-            db.insertMangasCategories(mangaCategoriesToUpdate).executeAsBlocking()
+        // Import category memberships additively; a cloud/local snapshot must
+        // not delete a membership added on this device after the backup.
+        val missing = mangaCategoriesToUpdate.distinctBy { it.category_id }.filter {
+            db.getMangaCategory(it.manga_id, it.category_id.toLong()).executeAsBlocking() == null
         }
+        if (missing.isNotEmpty()) db.insertMangasCategories(missing).executeAsBlocking()
     }
 
     /**
@@ -305,29 +306,24 @@ class BackupRestorer(
      *
      * @param history list containing history to be restored
      */
-    internal fun restoreHistoryForManga(history: List<BackupHistory>) {
-        // List containing history to be updated
+    internal fun restoreHistoryForManga(mangaId: Long, history: List<BackupHistory>) {
         val historyToBeUpdated = ArrayList<History>(history.size)
-        for ((url, lastRead, readDuration) in history) {
-            val dbHistory = db.getHistoryByChapterUrl(url).executeAsBlocking()
-            // Check if history already in database and update
-            if (dbHistory != null) {
-                dbHistory.apply {
-                    last_read = max(lastRead, dbHistory.last_read)
-                    time_read = max(readDuration, dbHistory.time_read)
-                }
-                historyToBeUpdated.add(dbHistory)
-            } else {
-                // If not in database create
-                db.getChapter(url).executeAsBlocking()?.let {
-                    val historyToAdd =
-                        History.create(it).apply {
-                            last_read = lastRead
-                            time_read = readDuration
-                        }
-                    historyToBeUpdated.add(historyToAdd)
-                }
+        for ((url, entries) in history.groupBy { it.url }) {
+            val lastRead = entries.maxOf { it.lastRead }
+            val readDuration = entries.maxOf { it.readDuration }
+            // Chapter URLs are only unique within their manga/source.
+            val chapter = db.getChapter(url, mangaId).executeAsBlocking()
+            if (chapter == null) {
+                errors.add(Date() to "Reading history skipped: matching chapter is missing")
+                continue
             }
+            val chapterId = requireNotNull(chapter.id)
+            val localHistory = db.getHistoryByChapterId(chapterId).executeAsBlocking()
+            val restoredHistory = (localHistory ?: History.create(chapter)).apply {
+                last_read = max(lastRead, last_read)
+                time_read = max(readDuration, time_read)
+            }
+            historyToBeUpdated.add(restoredHistory)
         }
         db.upsertHistoryLastRead(historyToBeUpdated).executeAsBlocking()
     }
@@ -405,6 +401,7 @@ class BackupRestorer(
     ) {
         val prefs = preferenceStore.getAll()
         toRestore.forEach { (key, value) ->
+            if (BackupPreferencePolicy.exclude(key)) return@forEach
             // j2k fork differences
             if (key == "library_sorting_mode" &&
                 value is StringPreferenceValue &&

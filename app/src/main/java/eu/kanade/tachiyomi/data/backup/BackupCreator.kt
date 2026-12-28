@@ -38,7 +38,6 @@ import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
 import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.library.CustomMangaManager
-import eu.kanade.tachiyomi.data.preference.Preference
 import eu.kanade.tachiyomi.data.preference.PreferenceStore
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.ConfigurableSource
@@ -53,7 +52,9 @@ import okio.sink
 import timber.log.Timber
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import java.io.FileOutputStream
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
 
 class BackupCreator(
     val context: Context,
@@ -75,7 +76,7 @@ class BackupCreator(
         uri: Uri,
         flags: Int,
         isAutoBackup: Boolean,
-    ): String {
+    ): String = synchronized(backupLock) {
         // Create root object
         var backup: Backup? = null
 
@@ -99,69 +100,91 @@ class BackupCreator(
                 )
         }
 
-        var file: UniFile? = null
+        val byteArray = parser.encodeToByteArray(Backup.serializer(), checkNotNull(backup))
+        if (byteArray.isEmpty()) {
+            throw IllegalStateException(context.getString(R.string.empty_backup_error))
+        }
+
+        if (isAutoBackup) {
+            createAutomaticBackup(uri, byteArray).toString()
+        } else {
+            createManualBackup(uri, byteArray).toString()
+        }
+    }
+
+    private fun writeBackup(stream: OutputStream, bytes: ByteArray) {
+        stream.sink().gzip().buffer().use { it.write(bytes) }
+    }
+
+    private fun validate(uri: Uri) {
+        BackupFileValidator().validate(context, uri)
+    }
+
+    private fun createAutomaticBackup(directoryUri: Uri, bytes: ByteArray): Uri {
+        val dir = UniFile.fromUri(context, directoryUri).createDirectory("automatic")
+        val filename = Backup.getAutomaticBackupFilename()
+        val stage = dir.createFile("$filename.partial")
+        var published: UniFile? = null
+        var renamed = false
         try {
-            file = (
-                if (isAutoBackup) {
-                    // Get dir of file and create
-                    var dir = UniFile.fromUri(context, uri)
-                    dir = dir.createDirectory("automatic")
-
-                    // Delete older backups
-                    val numberOfBackups = preferences.numberOfBackups().get()
-                    dir
-                        .listFiles { _, filename -> Backup.filenameRegex.matches(filename) }
-                        .orEmpty()
-                        .sortedByDescending { it.name }
-                        .drop(numberOfBackups - 1)
-                        .forEach { it.delete() }
-
-                    // Create new file to place backup
-                    dir.createFile(Backup.getBackupFilename())
-                } else {
-                    if (uri.scheme == "file") {
-                        uri.path?.let { path ->
-                            val rawFile = java.io.File(path)
-                            rawFile.parentFile?.mkdirs()
-                            if (!rawFile.exists()) {
-                                rawFile.createNewFile()
-                            }
-                        }
-                    }
-                    UniFile.fromUri(context, uri)
-                }
-            )
-                ?: throw Exception("Couldn't create backup file")
-
-            if (!file.isFile) {
-                throw IllegalStateException("Failed to get handle on file")
-            }
-
-            val byteArray = parser.encodeToByteArray(Backup.serializer(), backup!!)
-            if (byteArray.isEmpty()) {
-                throw IllegalStateException(context.getString(R.string.empty_backup_error))
-            }
-
-            file
-                .openOutputStream()
-                .also {
-                    // Force overwrite old file
-                    (it as? FileOutputStream)?.channel?.truncate(0)
-                }.sink()
-                .gzip()
-                .buffer()
-                .use { it.write(byteArray) }
-            val fileUri = file.uri
-
-            // Make sure it's a valid backup file
-            BackupFileValidator().validate(context, fileUri)
-
-            return fileUri.toString()
+            check(stage.isFile) { "Could not create backup staging document" }
+            writeBackup(stage.openOutputStream(), bytes)
+            validate(stage.uri)
+            // A new unique name never replaces an older valid backup.
+            check(stage.renameTo(filename)) { "Could not publish backup" }
+            renamed = true
+            val finalFile = checkNotNull(dir.findFile(filename)) { "Published backup not found" }
+            published = finalFile
+            validate(finalFile.uri)
         } catch (e: Exception) {
-            Timber.e(e)
-            file?.delete()
+            // Only discard this operation's files; never delete an older valid snapshot.
+            runCatching { (published ?: if (renamed) dir.findFile(filename) else stage)?.delete() }
             throw e
         }
+        // Rotation is strictly after publishing and validating the new backup.
+        // If a provider denies deletion, the valid new backup is still safe.
+        val finalFile = checkNotNull(published)
+        runCatching {
+            val oldFiles = dir.listFiles { _, name -> Backup.filenameRegex.matches(name) }
+                .orEmpty()
+                .filter { it.name != filename }
+                .sortedWith(compareByDescending<UniFile> { it.lastModified() }.thenByDescending { it.name })
+            oldFiles.drop((preferences.numberOfBackups().get().coerceAtLeast(1) - 1))
+                .forEach { it.delete() }
+        }.onFailure { Timber.w(it, "Backup saved; old backup rotation failed") }
+        return finalFile.uri
+    }
+
+    private fun createManualBackup(uri: Uri, bytes: ByteArray): Uri {
+        if (uri.scheme == "file") {
+            val target = File(requireNotNull(uri.path))
+            AtomicBackupFile.write(
+                target = target,
+                write = { stage -> writeBackup(stage.outputStream(), bytes) },
+                validate = { stage -> validate(Uri.fromFile(stage)) },
+            )
+            return Uri.fromFile(target)
+        }
+
+        // SAF grants a single document from ACTION_CREATE_DOCUMENT. A provider may
+        // not allow a sibling staging document or atomic replacement. Validate a
+        // private staged copy first; never delete the selected URI on an error.
+        val stage = File.createTempFile("backup-", ".tachibk", context.cacheDir)
+        try {
+            writeBackup(stage.outputStream(), bytes)
+            validate(Uri.fromFile(stage))
+            val output = context.contentResolver.openOutputStream(uri, "wt")
+                ?: throw IOException("Could not open backup destination")
+            output.use { stream -> stage.inputStream().use { it.copyTo(stream) } }
+            validate(uri)
+            return uri
+        } finally {
+            stage.delete()
+        }
+    }
+
+    private companion object {
+        val backupLock = Any()
     }
 
     private fun backupMangas(
@@ -281,7 +304,7 @@ class BackupCreator(
     @Suppress("UNCHECKED_CAST")
     private fun Map<String, *>.toBackupPreferences(): List<BackupPreference> {
         return this
-            .filterKeys { !Preference.isPrivate(it) }
+            .filterKeys { !BackupPreferencePolicy.exclude(it) }
             .mapNotNull { (key, value) ->
                 // j2k fork differences
                 if (key == "library_sorting_mode" && value is Int) {

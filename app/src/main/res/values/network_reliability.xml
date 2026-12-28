@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cloudflare_verification_required">Website verification required. Open in WebView, complete the website verification, then retry.</string>
+    <string name="cloudflare_search_verification_required">Website verification required. Complete verification in WebView, then retry this source.</string>
+    <string name="source_search_auth_required">Sign-in required by this source.</string>
+    <string name="source_search_blocked">Request blocked by this source.</string>
+    <string name="source_search_connection">Could not connect to this source. Check your connection and retry.</string>
+    <string name="source_search_unavailable">This source is temporarily unavailable.</string>
+    <string name="source_search_failed">Could not search this source. Try again.</string>
+</resources>

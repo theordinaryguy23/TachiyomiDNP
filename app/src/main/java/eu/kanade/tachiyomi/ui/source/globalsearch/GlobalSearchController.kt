@@ -16,12 +16,14 @@ import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.databinding.SourceGlobalSearchControllerBinding
 import eu.kanade.tachiyomi.source.CatalogueSource
+import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.base.controller.BaseCoroutineController
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.main.SearchActivity
 import eu.kanade.tachiyomi.ui.main.SearchControllerInterface
 import eu.kanade.tachiyomi.ui.manga.MangaDetailsController
 import eu.kanade.tachiyomi.ui.source.browse.BrowseSourceController
+import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.addOrRemoveToFavorites
 import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
 import eu.kanade.tachiyomi.util.view.activityBinding
@@ -76,6 +78,14 @@ open class GlobalSearchController(
     override fun getSearchTitle(): String? = customTitle ?: presenter.query
 
     override val presenter = GlobalSearchPresenter(initialQuery, extensionFilter)
+
+    internal fun retrySource(sourceId: Long) = presenter.retrySource(sourceId)
+
+    internal fun openSourceWebView(source: CatalogueSource) {
+        val httpSource = source as? HttpSource ?: return
+        val context = activity ?: return
+        startActivity(WebViewActivity.newIntent(context, httpSource.baseUrl, httpSource.id, httpSource.name))
+    }
 
     override fun onTitleClick(position: Int) {
         val source = adapter?.getItem(position)?.source ?: return

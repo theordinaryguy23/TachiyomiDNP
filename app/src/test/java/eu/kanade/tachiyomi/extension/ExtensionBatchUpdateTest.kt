@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.model.InstallStep
 import eu.kanade.tachiyomi.ui.extension.ExtensionBottomPresenter
 import eu.kanade.tachiyomi.ui.extension.ExtensionIntallInfo
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
@@ -173,6 +174,39 @@ class ExtensionBatchUpdateTest {
                 activeInstalls.toList(),
             )
         }
+
+    @Test
+    fun `runBatchInstalls skips hung flow and keeps first terminal outcome`() = runBlocking {
+        val batch = listOf("hung", "duplicated", "next").map(::extInfo)
+        val failed = mutableListOf<String>()
+        val result = ExtensionInstallerJob.runBatchInstalls(
+            extensions = batch,
+            activeInstalls = CopyOnWriteArrayList(batch.map { it.pkgName }),
+            isStopped = { false },
+            installExtension = { ext ->
+                flow {
+                    when (ext.name) {
+                        "hung" -> {
+                            emit(InstallStep.Downloading to null)
+                            awaitCancellation()
+                        }
+                        "duplicated" -> {
+                            emit(InstallStep.Error to null)
+                            emit(InstallStep.Installed to null)
+                        }
+                        else -> emit(InstallStep.Installed to null)
+                    }
+                }
+            },
+            onExtensionInstalled = {},
+            onExtensionFailed = { failed.add(it.name) },
+            onProgress = { _, _ -> },
+            perExtensionTimeoutMs = 100,
+        )
+        assertEquals(listOf("next"), result.succeeded.map { it.name })
+        assertEquals(listOf("hung", "duplicated"), result.failed.map { it.name })
+        assertEquals(listOf("hung"), failed)
+    }
 
     @Test
     fun `Finished for one extension preserves Pending, Installing, and Error states of siblings`() {

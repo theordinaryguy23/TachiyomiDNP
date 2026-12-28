@@ -18,16 +18,17 @@ import com.google.android.gms.common.api.ApiException
 import com.hippo.unifile.UniFile
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.backup.BackupConst
-import eu.kanade.tachiyomi.data.backup.BackupCreator
 import eu.kanade.tachiyomi.data.backup.BackupCreatorJob
 import eu.kanade.tachiyomi.data.backup.BackupFileValidator
 import eu.kanade.tachiyomi.data.backup.BackupRestoreJob
+import eu.kanade.tachiyomi.data.backup.CloudBackupJob
 import eu.kanade.tachiyomi.data.backup.GoogleDriveSyncHelper
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.setting.sync.SyncSettingsController
+import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.disableItems
-import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.toast
@@ -35,7 +36,6 @@ import eu.kanade.tachiyomi.util.view.requestFilePermissionsSafe
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import timber.log.Timber
-import java.io.File
 
 class SettingsBackupController : SettingsController() {
 
@@ -89,7 +89,8 @@ class SettingsBackupController : SettingsController() {
 
                     if (!BackupRestoreJob.isRunning(context)) {
                         (activity as? MainActivity)?.getExtensionUpdates(true)
-                        val intent = Intent(Intent.ACTION_GET_CONTENT)
+                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                         intent.addCategory(Intent.CATEGORY_OPENABLE)
                         intent.type = "*/*"
                         val title = resources?.getString(R.string.select_backup_file)
@@ -209,11 +210,30 @@ class SettingsBackupController : SettingsController() {
                 switchPreference {
                     bindTo(preferences.googleSyncEnabled())
                     titleRes = R.string.google_drive_auto_sync
-                    summaryRes = R.string.google_drive_auto_sync_summary
+                    summaryRes = R.string.google_drive_auto_sync_interval
                     defaultValue = false
+                    onChange { newValue ->
+                        CloudBackupJob.setupTask(context, enabled = newValue as Boolean)
+                        true
+                    }
                     
                     preferences.googleSyncAccount().asFlow().onEach { email ->
                         isVisible = email.isNotEmpty()
+                    }.launchIn(viewScope)
+                }
+
+                preference {
+                    titleRes = R.string.google_drive_backup_status
+                    isSelectable = false
+                    preferences.googleSyncAccount().asFlow().onEach { email ->
+                        isVisible = email.isNotEmpty()
+                    }.launchIn(viewScope)
+                    preferences.googleSyncLastTime().asFlow().onEach { timestamp ->
+                        summary = if (timestamp > 0L) {
+                            context.getString(R.string.google_drive_last_sync, java.text.DateFormat.getDateTimeInstance().format(java.util.Date(timestamp)))
+                        } else {
+                            context.getString(R.string.google_drive_backup_never)
+                        }
                     }.launchIn(viewScope)
                 }
 
@@ -228,43 +248,8 @@ class SettingsBackupController : SettingsController() {
 
                     onClick {
                         val activity = activity ?: return@onClick
-                        activity.toast(R.string.creating_backup)
-                        
-                        viewScope.launchUI {
-                            try {
-                                val tempFile = File(context.cacheDir, "google_sync_temp.tachibk")
-                                try {
-                                    if (!tempFile.exists()) {
-                                        tempFile.createNewFile()
-                                    }
-                                    val uniFile = UniFile.fromFile(tempFile)
-                                        ?: throw Exception("Could not create temp file")
-                                    val location = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        BackupCreator(context).createBackup(uniFile.uri, BackupConst.BACKUP_ALL, false)
-                                    }
-                                    
-                                    activity.toast(R.string.google_drive_uploading)
-                                    GoogleDriveSyncHelper.uploadSyncBackup(
-                                        context = context,
-                                        backupUri = Uri.parse(location),
-                                        onProgress = { _ -> },
-                                        onSuccess = {
-                                            activity.runOnUiThread {
-                                                activity.toast(R.string.google_drive_sync_success)
-                                            }
-                                        },
-                                        onError = { error ->
-                                            activity.runOnUiThread {
-                                                activity.toast(context.getString(R.string.google_drive_sync_failed, error.localizedMessage))
-                                            }
-                                        }
-                                    )
-                                } finally {
-                                    tempFile.delete()
-                                }
-                            } catch (e: Exception) {
-                                activity.toast(context.getString(R.string.google_drive_sync_failed, e.localizedMessage))
-                            }
+                        if (CloudBackupJob.startNow(context)) {
+                            activity.toast(R.string.google_drive_backup_queued)
                         }
                     }
                 }
@@ -280,26 +265,28 @@ class SettingsBackupController : SettingsController() {
 
                     onClick {
                         val activity = activity ?: return@onClick
-                        activity.toast(R.string.google_drive_restore_started)
-                        
-                        viewScope.launchUI {
-                            GoogleDriveSyncHelper.downloadAndRestoreSyncBackup(
-                                context = context,
-                                onProgress = { _ -> },
-                                onSuccess = {
-                                    activity.runOnUiThread {
-                                        activity.toast(R.string.restoring_backup)
-                                    }
-                                },
-                                onError = { error ->
-                                    activity.runOnUiThread {
-                                        activity.toast(context.getString(R.string.google_drive_restore_failed, error.localizedMessage))
-                                    }
-                                }
-                            )
+                        if (BackupRestoreJob.isRunning(context)) {
+                            activity.toast(R.string.restore_in_progress)
+                            return@onClick
                         }
+                        activity.materialAlertDialog()
+                            .setTitle(R.string.google_drive_restore_now)
+                            .setMessage(R.string.restore_content_full)
+                            .setPositiveButton(R.string.restore) { _, _ ->
+                                if (BackupRestoreJob.startFromCloud(context)) {
+                                    activity.toast(R.string.google_drive_restore_queued)
+                                }
+                            }
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show()
                     }
                 }
+            }
+
+            preference {
+                titleRes = R.string.legacy_sync_recovery
+                summaryRes = R.string.legacy_sync_recovery_description
+                onClick { router.pushController(SyncSettingsController().withFadeTransaction()) }
             }
 
             infoPreference(R.string.backup_info)
@@ -369,6 +356,15 @@ class SettingsBackupController : SettingsController() {
 
                 CODE_BACKUP_RESTORE -> {
                     (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
+                    // Persist read access before scheduling WorkManager; temporary
+                    // GET_CONTENT grants can expire before a restart.
+                    try {
+                        activity.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    } catch (e: SecurityException) {
+                        // Some providers grant temporary access only; retain the
+                        // visible error if the worker can no longer read it.
+                        Timber.w("Backup provider does not support persisted read access")
+                    }
                     showBackupRestoreDialog(uri)
                 }
             }

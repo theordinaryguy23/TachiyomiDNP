@@ -444,12 +444,14 @@ fun Context.isOnline(): Boolean {
 }
 
 fun Context.createFileInCacheDir(name: String): File {
-    val file = File(externalCacheDir, name)
-    if (file.exists()) {
-        file.delete()
-    }
-    file.createNewFile()
-    return file
+    // Diagnostic exports are private until an explicit URI grant is issued.
+    require(name.isNotBlank() && name == File(name).name && name != "." && name != "..")
+    val directory = File(cacheDir, "shared_logs")
+    check(directory.isDirectory || directory.mkdirs()) { "Could not create log directory" }
+    // A unique name prevents an already-shared log from being overwritten.
+    val prefix = name.substringBeforeLast('.').take(80).padEnd(3, '_')
+    val suffix = name.substringAfterLast('.', "txt").let { ".$it" }
+    return File.createTempFile(prefix, suffix, directory)
 }
 
 fun Context.getApplicationIcon(pkgName: String): Drawable? =
