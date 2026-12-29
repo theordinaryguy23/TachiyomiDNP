@@ -14,7 +14,7 @@ aapt="$(dirname "$apksigner")/aapt"
 [[ -x "$aapt" ]] || { echo 'aapt not found alongside apksigner' >&2; exit 1; }
 
 # Refuse another APK as a signing baseline, even if it has the same filename.
-printf '%s  %s\n' 'd54d7f35cd17246f4818cdf82c7a88442a840fdfef6eb4b99011cedc1e401915' "$baseline" | sha256sum --check --status
+printf '%s  %s\n' '01c756feaca93f5d2fc74237586e164313907cc42346f40c8f5ad96a53800126' "$baseline" | sha256sum --check || { echo "Published v1.9.8 baseline digest mismatch" >&2; exit 1; }
 
 certificate() {
     local report
