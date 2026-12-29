@@ -95,7 +95,7 @@ launch() {
 }
 
 install "$baseline"
-verify_version 126
+verify_version 127
 launch baseline
 adb shell am force-stop "$package"
 if [[ "$mode" == debug ]]; then

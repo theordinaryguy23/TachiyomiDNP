@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.9.9
+
+### Update reliability
+- Download and validate OTA APKs as before, then use explicit Android installation approval on Xiaomi, Redmi and POCO devices instead of attempting unattended installation.
+- Present system confirmation through a tappable notification; persist and reconcile the active self-update session, offer recovery or cancellation for stalled sessions, and clear stale update notifications after successful replacement.
+- Reuse verified pending APKs, including offline installation from About, and keep package/version/signer validation intact.
+- Strict QA compares against published v1.9.8. No database migration, desktop port, or Koma changes.
+
 ## v1.9.8
 
 ### Reader and library performance

@@ -149,13 +149,64 @@ internal class AppUpdateNotifier(
         notificationBuilder.show()
     }
 
-    fun onInstalling() {
+    private fun attemptAction(action: String, sessionId: Int): PendingIntent =
+        PendingIntent.getBroadcast(context, sessionId, Intent(context, AppUpdateBroadcast::class.java)
+            .setAction(action).putExtra(OtaInstallState.EXTRA_ATTEMPT, sessionId),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    fun onInstalling(sessionId: Int) {
         with(NotificationCompat.Builder(context, Notifications.CHANNEL_INSTALLING)) {
             setContentTitle(context.getString(R.string.installing))
             setSmallIcon(android.R.drawable.stat_sys_download)
             setProgress(0, 0, true)
             setOnlyAlertOnce(true)
             clearActions()
+            addAction(R.drawable.ic_close_24dp, context.getString(R.string.cancel),
+                attemptAction(OtaInstallState.CANCEL_ACTION, sessionId))
+            show(Notifications.ID_INSTALL)
+        }
+    }
+
+    fun onInstallConfirmation(sessionId: Int, confirmation: Intent) {
+        // Android 10+ restricts launching system activities from background broadcasts.
+        // A real notification tap is the user interaction that opens the OS confirmation.
+        val pending = PendingIntent.getActivity(context, sessionId,
+            confirmation.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        with(NotificationCompat.Builder(context, Notifications.CHANNEL_COMMON)) {
+            setContentTitle(context.getString(R.string.ota_confirm_install))
+            setContentText(context.getString(R.string.ota_confirm_install_detail))
+            setSmallIcon(android.R.drawable.stat_sys_download_done)
+            setContentIntent(pending)
+            addAction(R.drawable.ic_system_update_24dp, context.getString(R.string.install), pending)
+            addAction(R.drawable.ic_close_24dp, context.getString(R.string.cancel),
+                attemptAction(OtaInstallState.CANCEL_ACTION, sessionId))
+            show(Notifications.ID_INSTALL)
+        }
+    }
+
+    fun onInstallStalled(sessionId: Int) {
+        with(NotificationCompat.Builder(context, Notifications.CHANNEL_COMMON)) {
+            setContentTitle(context.getString(R.string.ota_install_stalled))
+            setContentText(context.getString(R.string.ota_install_stalled_detail))
+            setSmallIcon(android.R.drawable.stat_sys_warning)
+            addAction(R.drawable.ic_refresh_24dp, context.getString(R.string.retry),
+                attemptAction(OtaInstallState.RETRY_ACTION, sessionId))
+            addAction(R.drawable.ic_close_24dp, context.getString(R.string.cancel),
+                attemptAction(OtaInstallState.CANCEL_ACTION, sessionId))
+            show(Notifications.ID_INSTALL)
+        }
+    }
+
+    fun onInstallUnavailable() {
+        with(NotificationCompat.Builder(context, Notifications.CHANNEL_COMMON)) {
+            setContentTitle(context.getString(R.string.could_not_install_update))
+            setContentText(context.getString(R.string.ota_download_again))
+            setSmallIcon(android.R.drawable.stat_sys_warning)
+            setAutoCancel(true)
+            val open = context.packageManager.getLaunchIntentForPackage(context.packageName)
+            if (open != null) setContentIntent(PendingIntent.getActivity(context, 0, open,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             show(Notifications.ID_INSTALL)
         }
     }
@@ -167,7 +218,9 @@ internal class AppUpdateNotifier(
      */
     fun onDownloadFinished(uri: Uri) {
         with(notificationBuilder) {
-            setContentText(context.getString(R.string.download_complete))
+            setContentTitle(context.getString(R.string.ota_ready_to_install))
+            setContentText(context.getString(R.string.ota_confirm_install_detail))
+            setOngoing(false)
             setSmallIcon(android.R.drawable.stat_sys_download_done)
             setAutoCancel(false)
             setOnlyAlertOnce(false)
@@ -184,7 +237,7 @@ internal class AppUpdateNotifier(
             addAction(
                 R.drawable.ic_close_24dp,
                 context.getString(R.string.cancel),
-                NotificationReceiver.dismissNotificationPendingBroadcast(context, Notifications.ID_INSTALL),
+                attemptAction(OtaInstallState.CANCEL_ACTION, OtaInstallPolicy.MANUAL_SESSION),
             )
             addReleasePageAction()
         }

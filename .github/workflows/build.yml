@@ -65,11 +65,11 @@ jobs:
       - name: Build Android debug and unsigned release checks
         run: ./gradlew :app:assembleStandardDebug :app:assembleStandardRelease :app:lintStandardDebug --no-daemon --stacktrace
 
-      - name: Build pinned v1.9.7 lint and debug baseline
+      - name: Build pinned v1.9.8 lint and debug baseline
         run: |
           set -euo pipefail
-          baseline="$RUNNER_TEMP/tachi-v197-baseline"
-          git worktree add --detach "$baseline" 9972b5eee853f0e66741400de62772f7637362e8
+          baseline="$RUNNER_TEMP/tachi-v198-baseline"
+          git worktree add --detach "$baseline" bc30c5c5f5017dca2dcdcd2e8014a9c1200760b0
           cp "$baseline/app/src/standard/google-services.json.dummy" "$baseline/app/google-services.json"
           (
             cd "$baseline"
@@ -79,7 +79,7 @@ jobs:
       - name: Reject new Android lint errors and fatals
         run: |
           set -euo pipefail
-          baseline="$RUNNER_TEMP/tachi-v197-baseline"
+          baseline="$RUNNER_TEMP/tachi-v198-baseline"
           python3 scripts/check-new-lint.py \
             "$baseline/app/build/reports/lint-results-standardDebug.xml" \
             app/build/reports/lint-results-standardDebug.xml \
@@ -88,9 +88,9 @@ jobs:
       - name: Stage emulator debug pair
         run: |
           set -euo pipefail
-          baseline="$RUNNER_TEMP/tachi-v197-baseline"
+          baseline="$RUNNER_TEMP/tachi-v198-baseline"
           mkdir -p "$RUNNER_TEMP/tachi-debug-pair"
-          cp "$baseline/app/build/outputs/apk/standard/debug/TachiyomiDNP-1.9.7-debug-x86_64.apk" "$RUNNER_TEMP/tachi-debug-pair/baseline.apk"
+          cp "$baseline/app/build/outputs/apk/standard/debug/TachiyomiDNP-1.9.8-debug-x86_64.apk" "$RUNNER_TEMP/tachi-debug-pair/baseline.apk"
           version="$(sed -nE 's/^ *const val versionName = "([^"]+)"$/\1/p' buildSrc/src/main/kotlin/Dependencies.kt)"
           cp "app/build/outputs/apk/standard/debug/TachiyomiDNP-$version-debug-x86_64.apk" "$RUNNER_TEMP/tachi-debug-pair/candidate.apk"
 
@@ -126,7 +126,7 @@ jobs:
             app/build/test-results/
             shared/build/reports/tests/
             shared/build/test-results/
-            ${{ runner.temp }}/tachi-v197-baseline/app/build/reports/lint-results-standardDebug.*
+            ${{ runner.temp }}/tachi-v198-baseline/app/build/reports/lint-results-standardDebug.*
           if-no-files-found: ignore
 
   debug-upgrade-smoke:
@@ -212,7 +212,7 @@ jobs:
       - name: Verify every APK against the previous production signer
         run: |
           set -euo pipefail
-          baseline="$RUNNER_TEMP/tachi-v197-production.apk"
+          baseline="$RUNNER_TEMP/tachi-v198-production.apk"
           scripts/fetch-android-upgrade-baseline.sh "$baseline"
           scripts/verify-release-apks.sh app/build/outputs/apk/standard/release "$baseline"
           (cd app/build/outputs/apk/standard/release && sha256sum *.apk > SHA256SUMS)
@@ -247,7 +247,7 @@ jobs:
           set -euo pipefail
           sudo chmod a+rw /dev/kvm
           version="$(sed -nE 's/^ *const val versionName = "([^"]+)"$/\1/p' buildSrc/src/main/kotlin/Dependencies.kt)"
-          baseline="$RUNNER_TEMP/tachi-v197-production.apk"
+          baseline="$RUNNER_TEMP/tachi-v198-production.apk"
           scripts/fetch-android-upgrade-baseline.sh "$baseline"
           (cd "$RUNNER_TEMP/signed-tachi" && sha256sum --check SHA256SUMS)
           scripts/android-upgrade-smoke.sh "$baseline" "$RUNNER_TEMP/signed-tachi/TachiyomiDNP-$version-release-x86_64.apk" release

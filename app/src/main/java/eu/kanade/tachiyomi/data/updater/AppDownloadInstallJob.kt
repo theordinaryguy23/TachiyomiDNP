@@ -30,24 +30,15 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.ProgressListener
 import eu.kanade.tachiyomi.network.await
 import eu.kanade.tachiyomi.network.newCachelessCallWithProgress
-import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.storage.saveTo
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.connectivityManager
 import eu.kanade.tachiyomi.util.system.jobIsRunning
-import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.localeContext
-import eu.kanade.tachiyomi.util.system.notificationManager
-import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.tryToSetForeground
 import eu.kanade.tachiyomi.util.system.withIOContext
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.internal.http2.ErrorCode
 import okhttp3.internal.http2.StreamResetException
@@ -59,7 +50,6 @@ import java.io.File
 import java.io.IOException
 import java.lang.ref.WeakReference
 
-@OptIn(DelicateCoroutinesApi::class)
 class AppDownloadInstallJob(
     private val context: Context,
     workerParams: WorkerParameters,
@@ -80,6 +70,8 @@ class AppDownloadInstallJob(
     }
 
     override suspend fun doWork(): Result {
+        // Reuse a verified pending APK or existing session; never commit overlapping self-updates.
+        if (OtaInstallState.reconcile(context)) return Result.success()
         val idleRun = inputData.getBoolean(IDLE_RUN, false)
         val url: String
         if (idleRun) {
@@ -174,15 +166,25 @@ class AppDownloadInstallJob(
                 if (expectedSize >= 0L && staged.length() != expectedSize) throw IOException("Incomplete update download")
             }
             if (isStopped) throw CancellationException("Update cancelled")
-            verifyUpdateArchive(staged)
+            val targetVersion = verifyUpdateArchive(staged)
             val apkFile = File(updateDirectory, "${staged.nameWithoutExtension}.apk")
             if (!staged.renameTo(apkFile) || !apkFile.isFile) throw IOException("Could not finalize verified update")
             partial = null
+            if (isStopped) { apkFile.delete(); throw CancellationException("Update cancelled") }
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                startInstalling(apkFile, notifyOnInstall)
+            PreferenceManager.getDefaultSharedPreferences(context).edit {
+                putBoolean(NOTIFY_ON_INSTALL_KEY, notifyOnInstall)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                OtaInstallPolicy.useSession(Build.VERSION.SDK_INT, Build.MANUFACTURER, DeviceUtil.isXiaomiOrHyperOS)
+            ) {
+                startInstalling(apkFile, targetVersion)
             } else {
-                notifier.onDownloadFinished(apkFile.getUriCompat(context))
+                // Xiaomi/POCO/Redmi and older Android use a user-initiated system installer.
+                // This is still OTA download, not unattended installation.
+                OtaInstallState.ready(context, OtaInstallState.Attempt(
+                    OtaInstallPolicy.MANUAL_SESSION, apkFile.name, targetVersion, System.currentTimeMillis(),
+                ))
             }
             true
         } catch (error: Exception) {
@@ -203,7 +205,7 @@ class AppDownloadInstallJob(
 
     // Preflight only; Android's PackageInstaller remains the final signature authority.
     @Suppress("DEPRECATION")
-    private fun verifyUpdateArchive(file: File) {
+    private fun verifyUpdateArchive(file: File): Long {
         val manager = context.packageManager
         val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             PackageManager.GET_SIGNING_CERTIFICATES
@@ -234,89 +236,60 @@ class AppDownloadInstallJob(
             emptySet()
         }
         if (!UpdateSigningPolicy.accepts(installed, next, lineage)) throw IOException("Update APK signer does not match")
+        return PackageInfoCompat.getLongVersionCode(candidate)
     }
 
     @RequiresApi(31)
-    private suspend fun startInstalling(
-        file: File,
-        notifyOnInstall: Boolean,
-    ) {
-        val packageInstaller = context.packageManager.packageInstaller
-        var uncommittedSession: Int? = null
+    private fun startInstalling(file: File, targetVersion: Long) {
+        val installer = context.packageManager.packageInstaller
+        var sessionId: Int? = null
+        val manual = OtaInstallState.Attempt(OtaInstallPolicy.MANUAL_SESSION, file.name, targetVersion, System.currentTimeMillis())
         try {
-            val params =
-                PackageInstaller.SessionParams(
-                    PackageInstaller.SessionParams.MODE_FULL_INSTALL,
-                )
-            params.setAppPackageName(context.packageName)
-            params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-            val sessionId = packageInstaller.createSession(params)
-            uncommittedSession = sessionId
-            packageInstaller.openSession(sessionId).use { session ->
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setAppPackageName(context.packageName)
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                setSize(file.length())
+            }
+            val id = installer.createSession(params)
+            sessionId = id
+            installer.openSession(id).use { session ->
                 file.inputStream().use { data ->
-                    session.openWrite("package", 0, file.length()).use { packageInSession ->
-                        data.copyTo(packageInSession)
-                        session.fsync(packageInSession)
+                    session.openWrite("package", 0, file.length()).use { out ->
+                        data.copyTo(out)
+                        session.fsync(out)
                     }
                 }
                 if (isStopped) throw CancellationException("Update cancelled")
-                if (notifyOnInstall) {
-                    PreferenceManager.getDefaultSharedPreferences(context).edit {
-                        putBoolean(NOTIFY_ON_INSTALL_KEY, true)
-                    }
-                }
 
-                val newIntent =
-                    Intent(context, AppUpdateBroadcast::class.java)
-                        .setAction(PACKAGE_INSTALLED_ACTION)
-                        .putExtra(EXTRA_NOTIFY_ON_INSTALL, notifyOnInstall)
-                        .putExtra(EXTRA_FILE_URI, file.getUriCompat(context).toString())
-
-                val pendingIntent =
-                    PendingIntent.getBroadcast(
-                        context,
-                        sessionId,
-                        newIntent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-                    )
-                session.commit(pendingIntent.intentSender)
-                uncommittedSession = null
-            }
-            notifier.onInstalling()
-            withContext(Dispatchers.IO) {
-                // On HyperOS, PackageInstaller is blocked by the OS.
-                // Use a shorter timeout to fall back to manual install faster.
-                val timeoutDelay = if (DeviceUtil.isHyperOS) 3000L else 5000L
-                GlobalScope.launchUI {
-                    delay(timeoutDelay)
-                    val hasNotification =
-                        context.notificationManager
-                            .activeNotifications
-                            .any { it.id == Notifications.ID_UPDATER }
-                    // If the package manager crashes for whatever reason (china phone / HyperOS)
-                    // set a timeout and let the user manually install
-                    if (packageInstaller.getSessionInfo(sessionId) == null && !hasNotification) {
-                        notifier.cancelInstallNotification()
-                        notifier.onDownloadFinished(file.getUriCompat(context))
-                        PreferenceManager.getDefaultSharedPreferences(context).edit {
-                            remove(NOTIFY_ON_INSTALL_KEY)
-                        }
-                    }
-                }
+                // Publish state and Installing BEFORE commit: a fast callback must
+                // never be overwritten by a late Installing notification.
+                OtaInstallState.save(context, manual.copy(sessionId = id))
+                OtaInstallState.schedule(context, id)
+                notifier.onInstalling(id)
+                val status = Intent(context, AppUpdateBroadcast::class.java)
+                    .setAction(PACKAGE_INSTALLED_ACTION)
+                val pending = PendingIntent.getBroadcast(context, id, status,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+                OtaInstallState.commitIfCurrent(context, id) { session.commit(pending.intentSender) }
             }
         } catch (error: Exception) {
-            uncommittedSession?.let { runCatching { packageInstaller.abandonSession(it) } }
-            if (error is CancellationException) {
-                PreferenceManager.getDefaultSharedPreferences(context).edit { remove(NOTIFY_ON_INSTALL_KEY) }
-                throw error
+            Timber.w(error, "OTA session could not be committed")
+            sessionId?.let { runCatching { installer.abandonSession(it) } }
+            val stillExists = sessionId?.let { id ->
+                runCatching { installer.getSessionInfo(id) != null }.getOrDefault(true)
+            } == true
+            if (stillExists) {
+                val id = checkNotNull(sessionId)
+                OtaInstallState.save(context, manual.copy(sessionId = id))
+                notifier.onInstallStalled(id)
+                OtaInstallState.schedule(context, id)
+            } else if (error is CancellationException) {
+                OtaInstallState.clear(context, true)
+                file.delete()
+            } else {
+                OtaInstallState.ready(context, manual)
             }
-            // The verified APK remains available for the platform's manual installer.
-            context.toast(error.message)
-            notifier.cancelInstallNotification()
-            notifier.onDownloadFinished(file.getUriCompat(context))
-            PreferenceManager.getDefaultSharedPreferences(context).edit {
-                remove(NOTIFY_ON_INSTALL_KEY)
-            }
+            if (error is CancellationException) throw error
         }
     }
 

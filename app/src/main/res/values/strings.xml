@@ -1309,4 +1309,11 @@
     <string name="sync_completed">Sync completed successfully</string>
     <string name="sync_failed">Sync failed</string>
     <string name="syncing">Syncing…</string>
+    <string name="ota_confirm_install">Confirm update installation</string>
+    <string name="ota_confirm_install_detail">Tap Install to continue in the Android package installer.</string>
+    <string name="ota_install_stalled">Update needs attention</string>
+    <string name="ota_install_stalled_detail">The system installer has not finished. Retry or cancel the installation.</string>
+    <string name="ota_download_again">The update file is unavailable. Check for updates to download again.</string>
+    <string name="ota_ready_to_install">Update ready to install</string>
+    <string name="ota_check_notification">Check the update notification to continue.</string>
 </resources>

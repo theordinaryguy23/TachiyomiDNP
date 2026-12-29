@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Verify release package identity, version, actual APK signature and signer continuity.
 set -euo pipefail
-directory="${1:?Usage: verify-release-apks.sh apk-directory verified-v1.9.7.apk}"
-baseline="${2:?Usage: verify-release-apks.sh apk-directory verified-v1.9.7.apk}"
+directory="${1:?Usage: verify-release-apks.sh apk-directory verified-v1.9.8.apk}"
+baseline="${2:?Usage: verify-release-apks.sh apk-directory verified-v1.9.8.apk}"
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 version="$(sed -nE 's/^ *const val versionName = "([^"]+)"$/\1/p' "$repo/buildSrc/src/main/kotlin/Dependencies.kt")"
 code="$(sed -nE 's/^ *const val versionCode = ([0-9]+)$/\1/p' "$repo/buildSrc/src/main/kotlin/Dependencies.kt")"
@@ -32,7 +32,7 @@ for abi in arm64-v8a armeabi-v7a x86 x86_64 universal; do
     apk="$directory/TachiyomiDNP-$version-release-$abi.apk"
     [[ -s "$apk" ]] || { echo "Missing APK: $apk" >&2; exit 1; }
     [[ "$(certificate "$apk")" == "$expected" ]] || {
-        echo "APK signer does not match published v1.9.7: $apk" >&2
+        echo "APK signer does not match published v1.9.8: $apk" >&2
         exit 1
     }
     package="$("$aapt" dump badging "$apk" | sed -n '1p')"

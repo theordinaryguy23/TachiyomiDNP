@@ -16,6 +16,7 @@ import com.google.android.gms.oss.licenses.OssLicensesMenuActivity
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.updater.AppDownloadInstallJob
+import eu.kanade.tachiyomi.data.updater.OtaInstallState
 import eu.kanade.tachiyomi.data.updater.AppUpdateChecker
 import eu.kanade.tachiyomi.data.updater.AppUpdateNotifier
 import eu.kanade.tachiyomi.data.updater.AppUpdateResult
@@ -78,7 +79,9 @@ class AboutController : SettingsController() {
                     key = "pref_check_for_updates"
                     titleRes = R.string.check_for_updates
                     onClick {
-                        if (activity!!.isOnline()) {
+                        if (OtaInstallState.openReady(activity!!)) {
+                            // A verified OTA is already available, even while offline.
+                        } else if (activity!!.isOnline()) {
                             checkVersion()
                         } else {
                             activity!!.toast(R.string.no_network_connection)
@@ -228,7 +231,9 @@ class AboutController : SettingsController() {
                     if (appContext != null) {
                         // Start download
                         val url = args.getString(URL_KEY) ?: ""
-                        AppDownloadInstallJob.start(appContext, url, true)
+                        if (activity?.let { OtaInstallState.openReady(it) } != true) {
+                            AppDownloadInstallJob.start(appContext, url, true)
+                        }
                     }
                 }.setNegativeButton(R.string.ignore, null)
                 .create()
