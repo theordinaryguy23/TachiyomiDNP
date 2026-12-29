@@ -3,14 +3,11 @@ package eu.kanade.tachiyomi.data.updater
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.core.content.edit
-import androidx.core.content.pm.PackageInfoCompat
 import androidx.preference.PreferenceManager
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -166,7 +163,7 @@ class AppDownloadInstallJob(
                 if (expectedSize >= 0L && staged.length() != expectedSize) throw IOException("Incomplete update download")
             }
             if (isStopped) throw CancellationException("Update cancelled")
-            val targetVersion = verifyUpdateArchive(staged)
+            val targetVersion = OtaArchiveVerifier.verify(context, staged)
             val apkFile = File(updateDirectory, "${staged.nameWithoutExtension}.apk")
             if (!staged.renameTo(apkFile) || !apkFile.isFile) throw IOException("Could not finalize verified update")
             partial = null
@@ -201,42 +198,6 @@ class AppDownloadInstallJob(
         } finally {
             partial?.delete()
         }
-    }
-
-    // Preflight only; Android's PackageInstaller remains the final signature authority.
-    @Suppress("DEPRECATION")
-    private fun verifyUpdateArchive(file: File): Long {
-        val manager = context.packageManager
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            PackageManager.GET_SIGNING_CERTIFICATES
-        } else {
-            PackageManager.GET_SIGNATURES
-        }
-        val current = manager.getPackageInfo(context.packageName, flags)
-        val candidate = manager.getPackageArchiveInfo(file.absolutePath, flags)
-            ?: throw IOException("Invalid update APK")
-        if (candidate.packageName != current.packageName ||
-            PackageInfoCompat.getLongVersionCode(candidate) <= PackageInfoCompat.getLongVersionCode(current)
-        ) throw IOException("Update APK package or version does not match")
-
-        fun activeSigners(info: PackageInfo): Set<String> =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                info.signingInfo?.apkContentsSigners.orEmpty()
-            } else {
-                info.signatures.orEmpty()
-            }.map { it.toCharsString() }.toSet()
-
-        val installed = activeSigners(current)
-        val next = activeSigners(candidate)
-        val lineage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
-            candidate.signingInfo?.hasMultipleSigners() == false
-        ) {
-            candidate.signingInfo?.signingCertificateHistory.orEmpty().map { it.toCharsString() }.toSet()
-        } else {
-            emptySet()
-        }
-        if (!UpdateSigningPolicy.accepts(installed, next, lineage)) throw IOException("Update APK signer does not match")
-        return PackageInfoCompat.getLongVersionCode(candidate)
     }
 
     @RequiresApi(31)

@@ -290,6 +290,8 @@ dependencies {
 
     // Extension runtime compatibility regression tests
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.7.0")
 
     // Chucker
 //    val chuckerVersion = "3.5.2"

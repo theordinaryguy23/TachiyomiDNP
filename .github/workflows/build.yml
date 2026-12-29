@@ -129,6 +129,33 @@ jobs:
             ${{ runner.temp }}/tachi-v198-baseline/app/build/reports/lint-results-standardDebug.*
           if-no-files-found: ignore
 
+      - name: Build instrumentation and a local-only next-version OTA fixture
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleStandardDebugAndroidTest --no-daemon --stacktrace
+          mkdir -p "$RUNNER_TEMP/tachi-ota-fixture"
+          mapfile -t tests < <(find app/build/outputs/apk/androidTest -type f -name '*.apk')
+          test "${#tests[@]}" -eq 1
+          cp "${tests[0]}" "$RUNNER_TEMP/tachi-ota-fixture/instrumentation.apk"
+          # This higher version exists only in the disposable CI fixture, never in a release.
+          deps=buildSrc/src/main/kotlin/Dependencies.kt
+          cp "$deps" "$RUNNER_TEMP/ota-deps-original.kt"
+          trap 'cp "$RUNNER_TEMP/ota-deps-original.kt" "$deps"' EXIT
+          version="$(sed -nE 's/^ *const val versionName = "([^"]+)"$/\1/p' "$deps")"
+          code="$(sed -nE 's/^ *const val versionCode = ([0-9]+)$/\1/p' "$deps")"
+          test -n "$version" && test -n "$code"
+          fixture_version="$version-ci-ota"
+          sed -i -E "s/const val versionCode = [0-9]+/const val versionCode = $((code+1))/;s/const val versionName = \"[^\"]+\"/const val versionName = \"$fixture_version\"/" "$deps"
+          ./gradlew :app:assembleStandardDebug --no-daemon --stacktrace
+          cp "app/build/outputs/apk/standard/debug/TachiyomiDNP-$fixture_version-debug-x86_64.apk" "$RUNNER_TEMP/tachi-ota-fixture/next.apk"
+
+      - name: Upload local-only test fixture (not for installation on personal devices)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ota-ci-fixture-not-for-distribution
+          path: ${{ runner.temp }}/tachi-ota-fixture/*.apk
+          if-no-files-found: error
+
   debug-upgrade-smoke:
     needs: build
     runs-on: ubuntu-latest
@@ -145,10 +172,14 @@ jobs:
         with:
           name: debug-upgrade-pair
           path: ${{ runner.temp }}/tachi-debug-pair
-      - name: Run offline Android 35 debug upgrade smoke
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ota-ci-fixture-not-for-distribution
+          path: ${{ runner.temp }}/tachi-ota-fixture
+      - name: Run offline Android 35 debug upgrade and explicit OTA installer smoke
         run: |
           sudo chmod a+rw /dev/kvm
-          scripts/android-upgrade-smoke.sh "$RUNNER_TEMP/tachi-debug-pair/baseline.apk" "$RUNNER_TEMP/tachi-debug-pair/candidate.apk" debug
+          scripts/android-upgrade-smoke.sh "$RUNNER_TEMP/tachi-debug-pair/baseline.apk" "$RUNNER_TEMP/tachi-debug-pair/candidate.apk" debug "$RUNNER_TEMP/tachi-ota-fixture/instrumentation.apk" "$RUNNER_TEMP/tachi-ota-fixture/next.apk"
       - name: Preserve emulator logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -157,6 +188,7 @@ jobs:
           path: |
             ${{ runner.temp }}/tachi-emulator-debug/*.log
             ${{ runner.temp }}/tachi-emulator-debug/settings-search/*.xml
+            ${{ runner.temp }}/tachi-emulator-debug/ota-ui/*.xml
           if-no-files-found: ignore
 
   signed-candidate:
