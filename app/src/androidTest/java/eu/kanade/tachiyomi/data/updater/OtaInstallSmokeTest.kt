@@ -1,8 +1,11 @@
 package eu.kanade.tachiyomi.data.updater
 
+import android.app.Notification
 import android.content.pm.PackageInstaller
+import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import eu.kanade.tachiyomi.BuildConfig
+import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.notificationManager
 import java.io.File
@@ -50,6 +53,19 @@ class OtaInstallSmokeTest {
         OtaInstallState.terminal(context, id, false)
         assertEquals(OtaInstallPolicy.MANUAL_SESSION, OtaInstallState.read(context)?.sessionId)
         assertTrue(staged.isFile)
-        assertTrue(context.notificationManager.activeNotifications.any { it.id == Notifications.ID_INSTALL })
+        // NotificationManager.notify() enqueues on the system service. On the
+        // signed-branch CI runner, the immediate read raced that asynchronous post.
+        // Wait for the exact ready notification, still requiring the real visible
+        // notification and the subsequent installer tap in the script.
+        val expectedTitle = context.getString(R.string.ota_ready_to_install)
+        val deadline = SystemClock.elapsedRealtime() + 5_000L
+        fun readyVisible() = context.notificationManager.activeNotifications.any {
+            it.id == Notifications.ID_INSTALL &&
+                it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == expectedTitle
+        }
+        while (!readyVisible() && SystemClock.elapsedRealtime() < deadline) {
+            Thread.sleep(100)
+        }
+        assertTrue("Expected the actual ready-to-install notification within 5 seconds", readyVisible())
     }
 }

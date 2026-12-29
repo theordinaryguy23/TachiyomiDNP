@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.data.updater
 
 import android.app.Activity
+import android.app.Notification
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.edit
@@ -53,6 +54,13 @@ internal object OtaInstallState {
     private fun prefs(context: Context) = PreferenceManager.getDefaultSharedPreferences(context)
     private fun notifier(context: Context) = AppUpdateNotifier(context.localeContext)
 
+    private fun hasReadyNotification(context: Context): Boolean =
+        context.notificationManager.activeNotifications.any {
+            it.id == Notifications.ID_INSTALL &&
+                it.notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ==
+                context.localeContext.getString(R.string.ota_ready_to_install)
+        }
+
     @Synchronized
     fun read(context: Context): Attempt? {
         val p = prefs(context)
@@ -91,7 +99,13 @@ internal object OtaInstallState {
         }
         save(context, attempt.copy(sessionId = OtaInstallPolicy.MANUAL_SESSION, awaiting = false))
         notifier(context).cancel()
-        notifier(context).cancelInstallNotification()
+        // Android enqueues notifications asynchronously. Cancel an older visible
+        // install-state notification once, not a ready notification still being posted.
+        if (attempt.sessionId != OtaInstallPolicy.MANUAL_SESSION &&
+            context.notificationManager.activeNotifications.any { it.id == Notifications.ID_INSTALL }
+        ) {
+            notifier(context).cancelInstallNotification()
+        }
         notifier(context).onDownloadFinished(file.getUriCompat(context))
     }
 
@@ -150,7 +164,7 @@ internal object OtaInstallState {
             }
             OtaInstallPolicy.Recovery.READY -> {
                 if (attempt.sessionId != OtaInstallPolicy.MANUAL_SESSION ||
-                    context.notificationManager.activeNotifications.none { it.id == Notifications.ID_INSTALL }) {
+                    !hasReadyNotification(context)) {
                     ready(context, attempt)
                 }
             }
