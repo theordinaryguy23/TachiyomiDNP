@@ -645,15 +645,32 @@ def baseline_read_from_library(output, width, height):
     return baseline_history_reader(output), "baseline real History row (detail and grid reader unavailable)"
 
 
+def reset_visual_library_top(output,phase,width,height):
+    # Preserve the real upgrade, but remove retained *scroll position* via
+    # ordinary user gestures. After baseline performance the app remembered
+    # QA198-category and the Continue Reading header was entirely offscreen.
+    def at_top(root):
+        if phase=="candidate":
+            return nodes(root,resources=("resume_title",),texts=(TITLE,))
+        return nodes(root,resources=("category_title",),texts=("Visual shelf",)) or real_grid_title(root)
+    r=await_ui(lambda t:nodes(t,resources=("library_layout","library_grid_recycler"))
+               and nodes(t,resources=("category_title","manga_layout","shelf_group")),"visual-library-loaded",output)
+    for _ in range(12):
+        if at_top(r):
+            return r
+        adb("shell","input","swipe",str(width//2),str(int(height*.25)),str(width//2),str(int(height*.77)),"450")
+        time.sleep(.5)
+        r=ui()
+    return await_ui(at_top,"visual-library-first-category",output,timeout=12)
+
+
 def run_case(output, phase, label, width, height, density, font, night, full):
     output.mkdir(parents=True,exist_ok=True)
     prepare_viewport(phase,width,height,density,font,night)
     report = {"requested_viewport_px": [width,height], "density_dpi":density,
               "font_scale":font,"night_mode":night,
               "theme":"DEFAULT" if phase=="baseline" else "PAPER_INK"}
-    r = await_ui(lambda root: nodes(root, resources=("library_layout","library_grid_recycler","manga_layout"))
-                 and nodes(root, texts=(TITLE, "QA198-Title 0000", "QA198-Title 0001", "Blue Lantern")),
-                 "library",output)
+    r=reset_visual_library_top(output,phase,width,height)
     capture(output,"library",r,width,height,density,report)
     if phase == "candidate" and label == "normal-light":
         r=candidate_library_journey(output,width,height,density,report)
@@ -758,6 +775,7 @@ def main():
         label,width,height,density,font,night,_=MATRIX[0]
         normal=args.output/label
         prepare_viewport(args.phase,width,height,density,font,night)
+        reset_visual_library_top(normal,args.phase,width,height)
         report=json.loads((normal/"evidence.json").read_text(encoding="utf-8"))
         report["performance"]=measure_scroll(normal,width,height)
         (normal/"evidence.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
