@@ -123,6 +123,16 @@ def notification_deny_control(root):
     return None
 
 
+def notification_warning_ok(root):
+    # App follow-up after the observed user-denied notifications dialog.
+    # Dismiss the exact warning, not arbitrary buttons labelled OK.
+    if (nodes(root,resources=("alertTitle",),texts=("Warning",))
+            and nodes(root,resources=("message",),texts=("Allowing notifications is recommended to keep your library and app up to date.",))):
+        return next((n for n in nodes(root,resources=("button1",),texts=("OK",))
+                     if n.get("clickable")=="true"),None)
+    return None
+
+
 def await_ui(predicate, label, output, timeout=40):
     deadline = time.monotonic() + timeout
     last = None
@@ -133,6 +143,12 @@ def await_ui(predicate, label, output, timeout=40):
             if decline is not None:
                 ET.ElementTree(last).write(output/(label+"-notification-denied.xml"),encoding="utf-8")
                 tap(decline)
+                time.sleep(.5)
+                continue
+            warning=notification_warning_ok(last)
+            if warning is not None:
+                ET.ElementTree(last).write(output/(label+"-notification-warning-dismissed.xml"),encoding="utf-8")
+                tap(warning)
                 time.sleep(.5)
                 continue
             if predicate(last):
