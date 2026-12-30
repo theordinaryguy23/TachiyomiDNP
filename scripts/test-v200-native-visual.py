@@ -41,6 +41,11 @@ class VisualTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             native.marker_variant_map([(63,130,88),(58,130,90)])
 
+    def test_repo_actual_rows_exclude_explanatory_help_structure(self):
+        policy=load("extension-repo-policy-smoke")
+        root=ET.fromstring('<hierarchy><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/cat_layout" bounds="[0,0][96,96]"><node><node resource-id="x:id/help_icon"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/title" text="Explanatory help" bounds="[0,0][96,96]"/></node><node><node resource-id="x:id/reorder"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/title" text="Add repo" bounds="[0,0][96,96]"/></node><node><node resource-id="x:id/reorder"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/title" text="https://example.invalid/qa-extension-repo/index.pb" bounds="[0,0][96,96]"/></node></node></hierarchy>')
+        self.assertEqual(policy.repo_row_titles(root),["Add repo",policy.DISPLAY])
+
     def test_repo_policy_preference_preserves_exact_explicit_set(self):
         policy=load("extension-repo-policy-smoke")
         unset=ET.fromstring('<map><boolean name="other" value="true"/></map>')
