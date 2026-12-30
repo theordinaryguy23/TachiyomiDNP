@@ -10,7 +10,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingHorizontal="16dp"
-        android:paddingVertical="12dp"
+        android:paddingVertical="8dp"
         android:text="@string/source_health_description"
         android:textAppearance="?attr/textAppearanceBodyMedium" />
 
@@ -18,7 +18,7 @@
         android:id="@+id/health_summary"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textAppearance="?attr/textAppearanceTitleMedium"
+        android:textAppearance="?attr/textAppearanceBodySmall"
         android:textColor="?attr/colorOnSurface"
         android:paddingHorizontal="16dp"
         android:paddingBottom="8dp"
@@ -49,22 +49,26 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/copy_diagnostics"
-            style="?attr/materialButtonOutlinedStyle"
+            style="@style/Theme.Widget.Button.TextButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="4dp"
             android:layout_weight="1"
             android:minHeight="48dp"
+            android:letterSpacing="0"
+            android:textAllCaps="false"
             android:text="@string/source_health_copy_diagnostics" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/clear_diagnostics"
-            style="?attr/materialButtonOutlinedStyle"
+            style="@style/Theme.Widget.Button.TextButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginHorizontal="4dp"
             android:layout_weight="1"
             android:minHeight="48dp"
+            android:letterSpacing="0"
+            android:textAllCaps="false"
             android:text="@string/source_health_clear" />
     </LinearLayout>
 

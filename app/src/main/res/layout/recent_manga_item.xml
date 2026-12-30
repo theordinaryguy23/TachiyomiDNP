@@ -38,7 +38,8 @@
 
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/recent_card"
-            style="@style/Widget.Tachiyomi.CardView.Container">
+            style="@style/Widget.Tachiyomi.CardView.Container"
+            app:cardElevation="0dp">
         <androidx.constraintlayout.widget.ConstraintLayout
             android:id="@+id/main_view"
             android:layout_width="match_parent"
@@ -66,6 +67,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="match_parent"
                     app:cardBackgroundColor="@color/card_container"
+                    app:cardCornerRadius="4dp"
+                    app:cardElevation="0dp"
                     android:layout_gravity="center">
 
                     <ImageView
@@ -109,7 +112,7 @@
 
             <com.google.android.material.textview.MaterialTextView
                 android:id="@+id/subtitle"
-                style="?textAppearanceBodyMedium"
+                style="?textAppearanceBodySmall"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="16dp"
@@ -126,13 +129,13 @@
 
             <com.google.android.material.textview.MaterialTextView
                 android:id="@+id/body"
-                style="@style/TextAppearance.BodyMedium.ReducedSpace"
+                style="?textAppearanceBodySmall"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
                 android:ellipsize="end"
                 android:maxLines="2"
-                android:textColor="?android:attr/textColorSecondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 app:layout_constrainedWidth="true"
                 app:layout_constraintBottom_toTopOf="@id/space"
                 app:layout_constraintEnd_toStartOf="@id/button_layout"
@@ -184,8 +187,8 @@
                     android:contentDescription="@string/show_more_chapters"
                     android:paddingTop="8dp"
                     android:paddingBottom="8dp"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
                     android:tooltipText="@string/show_more_chapters"
                     app:layout_constraintHorizontal_chainStyle="spread"
                     app:tint="?attr/colorSecondary"
@@ -222,7 +225,7 @@
             <Space
                 android:id="@+id/padding"
                 android:layout_width="0dp"
-                android:layout_height="6dp"
+                android:layout_height="8dp"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintTop_toBottomOf="@id/bottom_line" />
 

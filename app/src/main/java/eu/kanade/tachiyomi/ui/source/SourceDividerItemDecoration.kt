@@ -2,58 +2,38 @@ package eu.kanade.tachiyomi.ui.source
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.drawable.Drawable
 import android.view.View
+import androidx.recyclerview.widget.RecyclerView
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getResourceColor
-import kotlin.math.roundToInt
 
-class SourceDividerItemDecoration(
-    context: Context,
-) : androidx.recyclerview.widget.RecyclerView.ItemDecoration() {
-    private val divider: Drawable
-    private val padding: Int = 12.dpToPx
+/** Hairline separating adjacent source rows, aligned to the title rather than the icon. */
+class SourceDividerItemDecoration(context: Context) : RecyclerView.ItemDecoration() {
+    private val line = Paint().apply { color = context.getResourceColor(R.attr.colorOutlineVariant) }
+    private val thickness = 1.dpToPx
+    private val titleInset = 68.dpToPx
+    private val trailingInset = 16.dpToPx
 
-    init {
-        val a = context.obtainStyledAttributes(intArrayOf(android.R.attr.listDivider))
-        divider = a.getDrawable(0)!!
-        a.recycle()
-    }
-
-    override fun onDraw(
-        c: Canvas,
-        parent: androidx.recyclerview.widget.RecyclerView,
-        state: androidx.recyclerview.widget.RecyclerView.State,
-    ) {
-        val childCount = parent.childCount
-        for (i in 0 until childCount - 1) {
+    override fun onDrawOver(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+        val rtl = parent.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        for (i in 0 until parent.childCount - 1) {
             val child = parent.getChildAt(i)
-            val holder = parent.getChildViewHolder(child)
-            if (holder is SourceHolder &&
-                parent.getChildViewHolder(parent.getChildAt(i + 1)) is SourceHolder
-            ) {
-                val params =
-                    child.layoutParams as androidx.recyclerview.widget.RecyclerView.LayoutParams
-                val top = child.bottom + params.bottomMargin
-                val bottom = top + divider.intrinsicHeight + 0.5f.dpToPx.roundToInt()
-                val left = parent.paddingStart + padding
-                val right = parent.width - parent.paddingEnd - padding
-
-                divider.setBounds(left, top, right, bottom)
-                divider.draw(c)
-                c.drawColor(parent.context.getResourceColor(R.attr.background))
-            }
+            if (parent.getChildViewHolder(child) !is SourceHolder ||
+                parent.getChildViewHolder(parent.getChildAt(i + 1)) !is SourceHolder
+            ) continue
+            val params = child.layoutParams as RecyclerView.LayoutParams
+            val top = child.bottom + params.bottomMargin + child.translationY
+            val left = parent.paddingLeft + if (rtl) trailingInset else titleInset
+            val right = parent.width - parent.paddingRight - if (rtl) titleInset else trailingInset
+            if (right > left) c.drawRect(left.toFloat(), top, right.toFloat(), top + thickness, line)
         }
     }
 
-    override fun getItemOffsets(
-        outRect: Rect,
-        view: View,
-        parent: androidx.recyclerview.widget.RecyclerView,
-        state: androidx.recyclerview.widget.RecyclerView.State,
-    ) {
-        outRect.set(0, 0, 0, divider.intrinsicHeight + 0.5f.dpToPx.roundToInt())
+    override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
+        val holder = parent.getChildViewHolder(view)
+        outRect.set(0, 0, 0, if (holder is SourceHolder) thickness else 0)
     }
 }

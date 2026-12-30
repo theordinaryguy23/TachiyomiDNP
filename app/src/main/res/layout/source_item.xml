@@ -8,6 +8,9 @@
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/end_view"
         style="@style/Widget.Tachiyomi.CardView.Container"
+        android:layout_marginStart="0dp"
+        android:layout_marginEnd="8dp"
+        app:cardCornerRadius="0dp"
         android:layout_height="match_parent"
         android:visibility="gone"
         app:cardBackgroundColor="?attr/colorErrorContainer">
@@ -28,6 +31,9 @@
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/start_view"
         style="@style/Widget.Tachiyomi.CardView.Container"
+        android:layout_marginStart="0dp"
+        android:layout_marginEnd="0dp"
+        app:cardCornerRadius="0dp"
         android:layout_height="match_parent"
         android:visibility="gone"
         app:cardBackgroundColor="?attr/colorErrorContainer">
@@ -45,19 +51,22 @@
     </com.google.android.material.card.MaterialCardView>
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/source_card"
-        style="@style/Widget.Tachiyomi.CardView.Container">
+        style="@style/Widget.Tachiyomi.CardView.Container"
+        android:layout_marginStart="0dp"
+        android:layout_marginEnd="0dp"
+        app:cardCornerRadius="0dp">
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/card"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:minHeight="76dp"
-        android:paddingVertical="6dp"
+        android:minHeight="64dp"
+        android:paddingVertical="4dp"
         android:background="@drawable/transparent_item_selector">
 
         <ImageView
             android:id="@+id/source_image"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:layout_marginStart="16dp"
             android:padding="4dp"
             android:importantForAccessibility="no"
@@ -73,6 +82,7 @@
             android:ellipsize="end"
             android:maxLines="2"
             android:textAppearance="?attr/textAppearanceTitleMedium"
+            android:textSize="16sp"
             android:paddingStart="12dp"
             android:paddingEnd="8dp"
             android:textColor="?attr/colorOnSurface"
@@ -113,6 +123,6 @@
             app:layout_constraintTop_toTopOf="parent"
             android:contentDescription="@string/pin" />
 
-    </androidx.constraintlayout.widget.ConstraintLayout>
+        </androidx.constraintlayout.widget.ConstraintLayout>
     </com.google.android.material.card.MaterialCardView>
 </FrameLayout>

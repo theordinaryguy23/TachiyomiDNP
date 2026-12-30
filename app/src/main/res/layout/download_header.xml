@@ -4,7 +4,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/container"
     style="@style/Widget.Tachiyomi.CardView.Draggable"
-    android:layout_marginTop="12dp"
+    android:layout_marginTop="4dp"
     app:cardElevation="0dp"
     app:cardBackgroundColor="?attr/colorSurface">
 
@@ -14,12 +14,12 @@
 
         <TextView
             android:id="@+id/title"
-            android:textAppearance="?attr/textAppearanceTitleMedium"
+            android:textAppearance="?attr/textAppearanceLabelLarge"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:paddingHorizontal="16dp"
-            android:paddingVertical="8dp"
+            android:paddingVertical="4dp"
             android:layout_weight="1"
             android:layout_gravity="center_vertical"
             tools:text="Title" />
