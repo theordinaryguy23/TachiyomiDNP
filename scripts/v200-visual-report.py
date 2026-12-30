@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Validate matched native evidence manifests and create an unedited image pair viewer."""
+import argparse
+import html
+import json
+from pathlib import Path
+
+FULL = ("library","manga-detail","reader-canvas","reader-controls","activity","browse","settings")
+REDUCED = ("library","manga-detail","browse")
+MATRIX = {"normal-light":FULL, "normal-dark":FULL,
+          "compact-large-text":REDUCED, "expanded-light":REDUCED}
+
+
+def compare(root):
+    summary = {"pairs":[], "performance":{}, "review_flags":[]}
+    sections = []
+    for case, screens in MATRIX.items():
+        manifests = [json.loads((root/phase/case/"evidence.json").read_text(encoding="utf-8"))
+                     for phase in ("baseline","candidate")]
+        for field in ("requested_viewport_px","density_dpi","font_scale","night_mode"):
+            assert manifests[0][field] == manifests[1][field], f"unmatched {case} {field}"
+        sections.append(f"<h2>{html.escape(case)}</h2>")
+        for screen in screens:
+            for phase in ("baseline","candidate"):
+                assert (root/phase/case/(screen+".png")).stat().st_size > 1500, f"Missing real screenshot {phase}/{case}/{screen}"
+                assert (root/phase/case/(screen+".xml")).stat().st_size > 100, f"Missing semantic XML {phase}/{case}/{screen}"
+            a,b=(manifest[screen] for manifest in manifests)
+            assert a["pixels"] == b["pixels"], f"Native screen sizes differ: {case}/{screen}"
+            summary["pairs"].append({"case":case,"screen":screen,"actual_px":a["pixels"],
+                "baseline_sha256":a["png_sha256"],"candidate_sha256":b["png_sha256"],
+                "baseline_accessibility":a["accessibility"],"candidate_accessibility":b["accessibility"]})
+            links=[f'<figure><figcaption>{p}</figcaption><img src="{p}/{case}/{screen}.png" loading="lazy"></figure>'
+                   for p in ("baseline","candidate")]
+            sections.append(f"<h3>{html.escape(screen)}</h3><section>{''.join(links)}</section>")
+        if case in ("normal-light","normal-dark"):
+            assert manifests[1]["resume_fixture_marker_observed"], "Candidate did not prove seeded resume page"
+            summary.setdefault("resume",{})[case]={"baseline":manifests[0]["resume_fixture_marker_observed"],
+                                                   "candidate":manifests[1]["resume_fixture_marker_observed"]}
+        if case=="normal-light":
+            a,b=[m["performance"] for m in manifests]
+            summary["performance"]={"baseline":a,"candidate":b}
+            metrics=[("median_launch_ms",1.35,150),("frame_p95_ms",1.30,5),("pss_kib",1.25,32768)]
+            for key, ratio, absolute in metrics:
+                if b[key]>a[key]*ratio and b[key]-a[key]>absolute:
+                    summary["review_flags"].append(f"{key}: baseline {a[key]}, candidate {b[key]}; repeat benchmark and review")
+            if b["jank_pct"] > a["jank_pct"] + 10:
+                summary["review_flags"].append(f"jank percentage: {a['jank_pct']} -> {b['jank_pct']}; repeat benchmark and review")
+    assert len(summary["pairs"])==20
+    (root/"comparison.json").write_text(json.dumps(summary,indent=2),encoding="utf-8")
+    (root/"compare.html").write_text("""<!doctype html><meta charset="utf-8">
+<title>TachiyomiDNP native Android screenshot review</title>
+<style>body{font:15px system-ui;margin:24px;background:#f7f5f0;color:#202124}section{display:flex;gap:24px;align-items:flex-start}figure{margin:0;width:min(48%,700px)}img{width:100%;height:auto;border:1px solid #b2b8c2}figcaption{margin:8px 0}h3{text-transform:capitalize}</style>
+<h1>Native baseline / candidate screenshot pairs</h1><p>Android 35 CI emulator. Same synthetic data, viewport, theme mode and route; images unedited. PAPER_INK compared with previous DEFAULT theme. No claim of real-phone speed or comprehensive accessibility certification.</p>
+<p>See comparison.json for exact dimensions, hashes, semantic review and raw same-run performance checks.</p>"""
+    + "".join(sections),encoding="utf-8")
+    print("PASS:", len(summary["pairs"]), "matched native screenshot pairs")
+    print("Performance comparison:",json.dumps(summary["performance"]))
+    print("Performance review flags:",json.dumps(summary["review_flags"]))
+    # Do not disguise noisy emulator figures as a hardware SLA. The raw files
+    # and flags must be evaluated during candidate QA; a repeatable degradation
+    # is a release blocker, not an automatic claim of zero regressions.
+    return summary
+
+
+if __name__=="__main__":
+    p=argparse.ArgumentParser()
+    p.add_argument("directory", type=Path)
+    compare(p.parse_args().directory)

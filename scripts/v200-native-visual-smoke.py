@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+"""Native Android visual/screen journey QA, on the CI-owned emulator only.
+
+Outputs unedited screencap PNGs, semantic XML, actual activity/viewport evidence,
+and raw launch/gfxinfo/memory measurements. No public sources/accounts queried.
+The measurement is comparable within the same runner, not real-phone FPS.
+"""
+import argparse
+from collections import Counter
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import statistics
+import struct
+import subprocess
+import time
+import xml.etree.ElementTree as ET
+import zlib
+
+PACKAGE = "eu.kanade.tachiyomi.dnp"
+SERIAL = "emulator-5554"
+MAIN = PACKAGE + "/eu.kanade.tachiyomi.ui.main.MainActivity"
+READER = "eu.kanade.tachiyomi.ui.reader.ReaderActivity"
+TITLE = "A Paper Garden"
+MARKERS = [(31+i*8, 110+i*5, 116-i*7) for i in range(9)]
+EXPECTED_RESUME_MARKER = MARKERS[4]
+DUMP = "/sdcard/tachi-v200-visual.xml"
+MATRIX = [
+    ("normal-light", 720, 1600, 320, 1.0, "no", True),
+    ("normal-dark", 720, 1600, 320, 1.0, "yes", True),
+    ("compact-large-text", 640, 1280, 320, 1.3, "no", False),
+    ("expanded-light", 1760, 1200, 320, 1.0, "no", False),
+]
+
+
+def adb(*args, binary=False, stdin=None, timeout=45):
+    cmd = ["adb", "-s", SERIAL, *args]
+    result = subprocess.run(cmd, input=stdin, capture_output=True, timeout=timeout, check=True)
+    return result.stdout if binary else result.stdout.decode("utf-8", errors="replace")
+
+
+def ensure_ci():
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise RuntimeError("This script is exclusively for disposable GitHub Actions emulators")
+    if not any(adb("shell", "getprop", k).strip() == "1" for k in ("ro.kernel.qemu", "ro.boot.qemu")):
+        raise RuntimeError("Not an Android emulator")
+
+
+def write_app_file(path, data):
+    if not re.fullmatch(r"[a-zA-Z0-9_/.\-]+", path):
+        raise ValueError("unsafe fixture path")
+    # Only exact CI fixture paths, in the app-private run-as sandbox.
+    adb("shell", "-T", "run-as", PACKAGE, "sh", "-c",
+        f"'umask 077; mkdir -p {Path(path).parent}; cat > {path}'", stdin=data)
+    found = adb("shell", "run-as", PACKAGE, "sha256sum", path).split()[0]
+    assert found == hashlib.sha256(data).hexdigest(), "fixture preference hash mismatch"
+
+
+def set_theme(name):
+    adb("shell", "am", "force-stop", PACKAGE)
+    prefs = f"shared_prefs/{PACKAGE}_preferences.xml"
+    try:
+        root = ET.fromstring(adb("shell", "-T", "run-as", PACKAGE, "cat", prefs, binary=True))
+    except subprocess.CalledProcessError:
+        root = ET.Element("map")
+    for key, tag, value in [
+        ("light_theme", "string", name), ("dark_theme", "string", name),
+        ("night_mode", "int", "-1"), ("pref_theme_dark_amoled_key", "boolean", "false"),
+    ]:
+        for old in list(root):
+            if old.get("name") == key:
+                root.remove(old)
+        child = ET.SubElement(root, tag, {"name": key})
+        if tag == "string":
+            child.text = value
+        else:
+            child.set("value", value)
+    write_app_file(prefs, ET.tostring(root, encoding="utf-8", xml_declaration=True))
+
+
+def ui():
+    adb("shell", "uiautomator", "dump", DUMP, timeout=25)
+    return ET.fromstring(adb("shell", "cat", DUMP))
+
+
+def nodes(root, resources=(), texts=()):
+    return [n for n in root.iter("node") if n.get("package") == PACKAGE
+            and (not resources or n.get("resource-id", "").split("/")[-1] in resources)
+            and (not texts or n.get("text", "") in texts or n.get("content-desc", "") in texts)
+            and n.get("visible-to-user", "true") == "true"
+            and len(re.findall(r"-?\d+", n.get("bounds", ""))) == 4
+            and (lambda b: b[2] > b[0] and b[3] > b[1])(list(map(int, re.findall(r"-?\d+", n.get("bounds", "")))))]
+
+
+def tap(node):
+    x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", node.get("bounds", "")))
+    assert x2 > x1 and y2 > y1
+    adb("shell", "input", "tap", str((x1+x2)//2), str((y1+y2)//2))
+
+
+def foreground():
+    # mResumedActivity may be replaced by topResumedActivity on API 35.
+    lines = adb("shell", "dumpsys", "activity", "activities").splitlines()
+    return "\n".join(line.strip() for line in lines if
+                    re.search(r"(topResumedActivity|mResumedActivity|ResumedActivity)", line))
+
+
+def await_ui(predicate, label, output, timeout=40):
+    deadline = time.monotonic() + timeout
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            last = ui()
+            if predicate(last):
+                return last
+        except (ET.ParseError, subprocess.SubprocessError):
+            pass
+        time.sleep(0.5)
+    if last is not None:
+        ET.ElementTree(last).write(output / (label + "-FAILED.xml"), encoding="utf-8")
+    (output / (label + "-FAILED.png")).write_bytes(adb("exec-out", "screencap", "-p", binary=True))
+    raise AssertionError(f"Failed to reach {label}: {foreground()}")
+
+
+def png_dimensions(png):
+    if png[:8] != b"\x89PNG\r\n\x1a\n" or png[12:16] != b"IHDR":
+        raise ValueError("Not a real PNG")
+    return struct.unpack(">II", png[16:24])
+
+
+def paeth(a, b, c):
+    p = a + b - c
+    pa, pb, pc = abs(p-a), abs(p-b), abs(p-c)
+    return a if pa <= pb and pa <= pc else b if pb <= pc else c
+
+
+def marker_counts(png, colors=MARKERS):
+    """Read native 8-bit RGB/RGBA screenshot scanlines (no imaging dependency)."""
+    width, height = png_dimensions(png)
+    _, _, depth, mode, _, _, interlace = struct.unpack(">IIBBBBB", png[16:29])
+    if depth != 8 or mode not in (2, 6) or interlace:
+        raise ValueError(f"Unsupported screencap format: depth={depth}, mode={mode}")
+    bpp = 3 if mode == 2 else 4
+    cursor = 8
+    compressed = bytearray()
+    while cursor+12 <= len(png):
+        length, kind = struct.unpack(">I4s", png[cursor:cursor+8])
+        payload = png[cursor+8:cursor+8+length]
+        if kind == b"IDAT":
+            compressed.extend(payload)
+        cursor += 12 + length
+        if kind == b"IEND":
+            break
+    raw = zlib.decompress(compressed)
+    stride = width * bpp
+    if len(raw) != height*(stride+1):
+        raise ValueError("Malformed screenshot rows")
+    prev = bytearray(stride)
+    counts = Counter()
+    targets = set(colors)
+    # Native screenshots are lossless; sample every third pixel and row, but
+    # reconstruct each scanline to handle arbitrary PNG filter algorithms.
+    for y in range(height):
+        start = y*(stride+1)
+        filter_type = raw[start]
+        row = bytearray(raw[start+1:start+1+stride])
+        if filter_type not in range(5):
+            raise ValueError("Unknown screenshot PNG filter")
+        if filter_type:
+            for x in range(stride):
+                a = row[x-bpp] if x >= bpp else 0
+                b = prev[x]
+                c = prev[x-bpp] if x >= bpp else 0
+                d = a if filter_type == 1 else b if filter_type == 2 else ((a+b)//2) if filter_type == 3 else paeth(a,b,c)
+                row[x] = (row[x]+d) & 255
+        if y % 3 == 0:
+            for x in range(0, stride, bpp * 3):
+                color = tuple(row[x:x+3])
+                if color in targets:
+                    counts[color] += 1
+        prev = row
+    return counts
+
+
+def accessibility_summary(root, density):
+    counts = Counter()
+    small = []
+    unlabeled = []
+    for n in root.iter("node"):
+        if n.get("package") != PACKAGE or n.get("clickable") != "true":
+            continue
+        b = list(map(int, re.findall(r"-?\d+", n.get("bounds", ""))))
+        if len(b) != 4 or b[2] <= b[0] or b[3] <= b[1]:
+            continue
+        counts["visible_clickable"] += 1
+        width, height = (b[2]-b[0])*160/density, (b[3]-b[1])*160/density
+        if width < 48 or height < 48:
+            small.append({"id": n.get("resource-id"), "width_dp": round(width, 1), "height_dp": round(height, 1)})
+        # Clickable containers can legitimately derive names from child semantics.
+        if not any(child.get("text") or child.get("content-desc") for child in n.iter("node")):
+            unlabeled.append(n.get("resource-id"))
+    return {"visible_clickable": counts["visible_clickable"], "small_bounds_review": small,
+            "unlabeled_container_review": unlabeled, "not_a_TalkBack_or_contrast_certification": True}
+
+
+def capture(output, name, root, width, height, density, report, read_marker=False):
+    if PACKAGE not in foreground():
+        raise AssertionError("Refusing to capture non-app foreground: " + foreground())
+    png = adb("exec-out", "screencap", "-p", binary=True)
+    dims = png_dimensions(png)
+    # Expected logical landscape may be returned rotated. Retain actual dimensions.
+    if dims not in ((width,height), (height,width)):
+        raise AssertionError(f"Wrong viewport for {name}: {dims} not {width}x{height}")
+    (output / (name + ".png")).write_bytes(png)
+    ET.ElementTree(root).write(output / (name + ".xml"), encoding="utf-8")
+    state = {"pixels": dims, "foreground": foreground(), "png_sha256": hashlib.sha256(png).hexdigest(),
+             "accessibility": accessibility_summary(root,density)}
+    if read_marker:
+        counts = marker_counts(png)
+        state["native_page_marker_counts"] = {"%d,%d,%d" % c: n for c,n in counts.items()}
+        if sum(counts.values()) < (dims[0]*dims[1]//9)*0.005:
+            raise AssertionError("Reader canvas did not show an original fixture page")
+    report[name] = state
+    print("PASS native capture", name, dims)
+
+
+def launch_library():
+    adb("shell", "am", "force-stop", PACKAGE)
+    result = adb("shell", "am", "start", "-W", "-a", "eu.kanade.tachiyomi.SHOW_LIBRARY", "-n", MAIN, timeout=70)
+    if "Error:" in result or "Exception" in result:
+        raise AssertionError(result)
+    return result
+
+
+def via_nav(root, ids, fallback_action=None):
+    matches = nodes(root, resources=ids)
+    if matches:
+        tap(matches[0])
+        return "tap"
+    # Existing explicit app shortcuts are used only when the larger adaptive
+    # layout doesn't expose the nav resource id in the accessibility tree.
+    if fallback_action:
+        adb("shell", "am", "start", "-W", "-a", "eu.kanade.tachiyomi." + fallback_action, "-n", MAIN)
+        return "app shortcut"
+    raise AssertionError("Expected navigation target " + str(ids))
+
+
+def measure_scroll(output, width, height):
+    launches = []
+    for _ in range(3):
+        result = launch_library()
+        match = re.search(r"TotalTime:\s*(\d+)", result)
+        if "Status: ok" in result and match:
+            launches.append(int(match.group(1)))
+        time.sleep(2)
+    if len(launches) < 2:
+        raise AssertionError("Insufficient actual successful am start timing samples")
+    await_ui(lambda r: nodes(r, resources=("library_layout","library_grid_recycler","bottom_nav")),
+             "perf-library", output)
+    adb("shell", "dumpsys", "gfxinfo", PACKAGE, "reset")
+    for i in range(10):
+        y1, y2 = int(height*0.70), int(height*0.36)
+        if i % 5 == 4:
+            y1,y2 = y2,y1
+        adb("shell", "input", "swipe", str(width//2), str(y1), str(width//2), str(y2), "350")
+    time.sleep(2)
+    gfx = adb("shell", "dumpsys", "gfxinfo", PACKAGE)
+    mem = adb("shell", "dumpsys", "meminfo", PACKAGE)
+    (output/"launch-times.json").write_text(json.dumps(launches), encoding="utf-8")
+    (output/"gfxinfo.txt").write_text(gfx, encoding="utf-8")
+    (output/"meminfo.txt").write_text(mem, encoding="utf-8")
+    def number(pattern,text,cast=int):
+        m = re.search(pattern,text)
+        return cast(m.group(1)) if m else None
+    frames = number(r"Total frames rendered:\s*(\d+)",gfx)
+    p95 = number(r"95th percentile:\s*(\d+(?:\.\d+)?)ms",gfx,float)
+    jank = number(r"Janky frames:\s*(\d+)",gfx)
+    pss = number(r"TOTAL PSS:\s*(\d+)",mem)
+    if frames is None or frames < 10 or p95 is None or jank is None or pss is None:
+        raise AssertionError("Insufficient real emulator perf measurements; see raw logs")
+    return {"cold_launch_ms": launches, "median_launch_ms":statistics.median(launches),
+            "frames":frames,"janky_frames":jank,"jank_pct":round(jank/frames*100,2),
+            "frame_p95_ms":p95,"pss_kib":pss,
+            "note":"same-run emulator measurements only; no physical device FPS claim"}
+
+
+def run_case(output, phase, label, width, height, density, font, night, full):
+    output.mkdir(parents=True,exist_ok=True)
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "wm", "size", f"{width}x{height}")
+    adb("shell", "wm", "density", str(density))
+    adb("shell", "settings", "put", "system", "font_scale", str(font))
+    adb("shell", "cmd", "uimode", "night", night)
+    set_theme("DEFAULT" if phase == "baseline" else "PAPER_INK")
+    launch_library()
+    report = {"requested_viewport_px": [width,height], "density_dpi":density,
+              "font_scale":font,"night_mode":night,
+              "theme":"DEFAULT" if phase=="baseline" else "PAPER_INK"}
+    r = await_ui(lambda root: nodes(root, resources=("library_layout","library_grid_recycler","manga_layout"))
+                 and nodes(root, texts=(TITLE, "QA198-Title 0000", "QA198-Title 0001", "Blue Lantern")),
+                 "library",output)
+    capture(output,"library",r,width,height,density,report)
+    if label == "normal-light":
+        report["performance"] = measure_scroll(output,width,height)
+        launch_library()
+        r = await_ui(lambda root: nodes(root,resources=("library_layout","library_grid_recycler","manga_layout")),
+                     "library-after-scroll",output)
+    # A visible real title is preferred. Explicit manga shortcut fallback is
+    # the same production MainActivity intent used by the app's shortcuts.
+    title_nodes = nodes(r, texts=(TITLE,))
+    if title_nodes:
+        tap(title_nodes[0])
+        report["detail_navigation"]="visible title tap"
+    else:
+        adb("shell","am","start","-W","-a","eu.kanade.tachiyomi.SHOW_MANGA","-n",MAIN,"--el","manga","2000000")
+        report["detail_navigation"]="existing app manga shortcut"
+    r = await_ui(lambda root: nodes(root, texts=(TITLE,)) and
+                 nodes(root, resources=("manga_frame_layout","manga_header_layout","start_reading_button","manga_cover")),
+                 "detail",output)
+    capture(output,"manga-detail",r,width,height,density,report)
+    if full:
+        # Resume/Start is a real user entry point, not a fake render.
+        for attempt in range(5):
+            buttons = nodes(r,resources=("start_reading_button",),texts=())
+            if not buttons:
+                buttons = nodes(r,texts=("Resume","Continue reading","Start reading","Read"))
+            if buttons:
+                tap(buttons[0]); break
+            adb("shell","input","swipe",str(width//2),str(int(height*.77)),str(int(height*.35)),"350")
+            r=ui()
+        else:
+            raise AssertionError("Real Start/Resume action not visible")
+        deadline=time.monotonic()+40
+        while time.monotonic()<deadline:
+            if READER in foreground():
+                # Give actual async image decode an observable opportunity.
+                png=adb("exec-out","screencap","-p",binary=True)
+                counts=marker_counts(png)
+                if sum(counts.values())>300:
+                    break
+            time.sleep(.5)
+        else:
+            raise AssertionError("Reader image not loaded")
+        r=ui()
+        capture(output,"reader-canvas",r,width,height,density,report,read_marker=True)
+        actual = marker_counts((output/"reader-canvas.png").read_bytes())
+        report["resume_fixture_expected_rgb"] = EXPECTED_RESUME_MARKER
+        report["resume_fixture_marker_observed"] = actual[EXPECTED_RESUME_MARKER] > 300
+        # The resume chapter and page are part of 2.0's acceptance target.
+        # The baseline's observation remains an honest comparator; candidate
+        # must actually display the resumed page in normal portrait.
+        if phase=="candidate" and not report["resume_fixture_marker_observed"]:
+            raise AssertionError("Candidate did not display seeded Chapter 02, page 02")
+        if not nodes(r,resources=("page_seekbar","left_chapter","right_chapter")):
+            actual_w,actual_h=png_dimensions((output/"reader-canvas.png").read_bytes())
+            adb("shell","input","tap",str(actual_w//2),str(actual_h//2))
+        r=await_ui(lambda root: nodes(root,resources=("page_seekbar","left_chapter","right_chapter")), "reader-controls",output)
+        capture(output,"reader-controls",r,width,height,density,report,read_marker=True)
+        adb("shell","input","keyevent","4")
+        await_ui(lambda root: nodes(root,texts=(TITLE,)) and nodes(root,resources=("manga_frame_layout","manga_cover","manga_header_layout")),
+                 "reader-back-to-details",output)
+    launch_library()
+    r=await_ui(lambda root: nodes(root,resources=("library_layout","library_grid_recycler","manga_layout")), "return-library",output)
+    if full:
+        report["activity_navigation"]=via_nav(r,("nav_recents",),"SHOW_RECENTS")
+        r=await_ui(lambda root: nodes(root,resources=("recents_layout","recents_empty_view","recents_frame_layout","download_bottom_sheet")),
+                   "activity",output)
+        capture(output,"activity",r,width,height,density,report)
+    report["browse_navigation"]=via_nav(r,("nav_browse",),"SHOW_BROWSE")
+    r=await_ui(lambda root: nodes(root,resources=("browse_layout","browse_frame_layout","source_recycler")),
+               "browse",output)
+    capture(output,"browse",r,width,height,density,report)
+    if full:
+        launch_library()
+        r=await_ui(lambda root:nodes(root,resources=("action_more",)), "settings-entry",output)
+        tap(nodes(r,resources=("action_more",))[0])
+        r=await_ui(lambda root:nodes(root,resources=("settings_item",)), "settings-menu",output)
+        tap(nodes(r,resources=("settings_item",))[0])
+        r=await_ui(lambda root:nodes(root,texts=("Search settings",)) or
+                   nodes(root,resources=("action_search",)) and nodes(root,texts=("Settings",)),
+                   "settings",output)
+        capture(output,"settings",r,width,height,density,report)
+    (output/"evidence.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--phase",choices=("baseline","candidate"),required=True)
+    p.add_argument("--output",required=True,type=Path)
+    args=p.parse_args()
+    ensure_ci()
+    try:
+        for c in MATRIX:
+            run_case(args.output/c[0],args.phase,*c)
+    finally:
+        adb("shell","am","force-stop",PACKAGE)
+        adb("shell","wm","size","reset")
+        adb("shell","wm","density","reset")
+        adb("shell","settings","put","system","font_scale","1.0")
+        adb("shell","cmd","uimode","night","no")
+
+
+if __name__=="__main__":
+    main()
