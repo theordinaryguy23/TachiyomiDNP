@@ -136,7 +136,7 @@ class RecentsController(
     override val mainRecycler: RecyclerView
         get() = binding.recycler
 
-    override fun getTitle(): String? = view?.context?.getString(R.string.recents)
+    override fun getTitle(): String? = view?.context?.getString(R.string.paper_ink_activity_title)
 
     override fun getSearchTitle(): String? =
         searchTitle(
@@ -332,7 +332,9 @@ class RecentsController(
                     state: Int,
                 ) {
                     if (this@RecentsController.view == null) return
-                    if (state == BottomSheetBehavior.STATE_EXPANDED || state == BottomSheetBehavior.STATE_COLLAPSED) {
+                    if (state == BottomSheetBehavior.STATE_EXPANDED || state == BottomSheetBehavior.STATE_COLLAPSED ||
+                        state == BottomSheetBehavior.STATE_HIDDEN
+                    ) {
                         showingDownloads = state == BottomSheetBehavior.STATE_EXPANDED
                         updateTitleAndMenu()
                     }
@@ -1021,7 +1023,7 @@ class RecentsController(
 
         val searchItem = activityBinding?.searchToolbar?.searchItem
         val searchView = activityBinding?.searchToolbar?.searchView
-        activityBinding?.searchToolbar?.setQueryHint(view?.context?.getString(R.string.search_recents), !isSearching())
+        activityBinding?.searchToolbar?.setQueryHint(view?.context?.getString(R.string.paper_ink_search_activity), !isSearching())
         if (isSearching()) {
             searchItem?.expandActionView()
             searchView?.setQuery(query, true)
@@ -1146,6 +1148,11 @@ class RecentsController(
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
+            R.id.paper_ink_activity_downloads -> {
+                // Explicit access is available even when the existing queue is empty.
+                binding.downloadBottomSheet.dlBottomSheet.sheetBehavior?.expand()
+                return true
+            }
             R.id.display_options -> {
                 displaySheet =
                     TabbedRecentsOptionsSheet(

@@ -8,9 +8,9 @@
 
     <com.google.android.material.loadingindicator.LoadingIndicator
         android:id="@+id/progress"
-        app:indicatorSize="75dp"
-        android:layout_width="75dp"
-        android:layout_height="75dp"
+        app:indicatorSize="48dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_gravity="center" />
 
     <androidx.swiperefreshlayout.widget.SwipeRefreshLayout

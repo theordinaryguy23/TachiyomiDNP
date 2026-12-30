@@ -11,7 +11,7 @@ import eu.kanade.tachiyomi.data.download.model.DownloadPresentation
 import eu.kanade.tachiyomi.databinding.DownloadItemBinding
 import eu.kanade.tachiyomi.ui.base.holder.BaseFlexibleViewHolder
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil.Companion.preferredChapterName
-import eu.kanade.tachiyomi.util.system.dpToPx
+import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.view.setVectorCompat
 
 /**
@@ -30,6 +30,9 @@ class DownloadHolder(
     init {
         setDragHandleView(binding.reorder)
         binding.downloadMenu.setOnClickListener { showPopupMenu(it) }
+        // No decorative looping wave; keep actual progress and indeterminate states.
+        binding.downloadProgress.setWavelength(0)
+        binding.downloadProgress.waveAmplitude = 0
     }
 
     private lateinit var download: Download
@@ -88,6 +91,10 @@ class DownloadHolder(
         }
 
         if (binding.downloadStatus.text.toString() != statusText) binding.downloadStatus.text = statusText
+        val statusColor = ctx.getResourceColor(
+            if (phase == DownloadPresentation.Phase.FAILED) R.attr.colorError else R.attr.colorOnSurfaceVariant,
+        )
+        if (binding.downloadStatus.currentTextColor != statusColor) binding.downloadStatus.setTextColor(statusColor)
         val countText = if (total > 0) ctx.getString(R.string.download_validated_pages, ready, total) else ""
         if (binding.downloadProgressText.text.toString() != countText) {
             binding.downloadProgressText.text = countText
@@ -105,8 +112,6 @@ class DownloadHolder(
             progressBar.visibility = oldVisibility
         }
         val transferring = phase == DownloadPresentation.Phase.TRANSFERRING
-        progressBar.setWavelength(if (transferring) 30.dpToPx else 0)
-        progressBar.waveAmplitude = if (transferring) 2.dpToPx else 0
         if (progressBar.max != 100) progressBar.max = 100
         if (!indeterminate) {
             val progress = download.progress

@@ -2,6 +2,8 @@
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     style="@style/Widget.Tachiyomi.CardView.Draggable"
+    app:cardBackgroundColor="?attr/colorSurface"
+    app:cardElevation="0dp"
     xmlns:tools="http://schemas.android.com/tools">
 
     <FrameLayout
@@ -9,13 +11,13 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone"
-        android:background="@color/material_red_500">
+        android:background="?attr/colorErrorContainer">
 
         <ImageView
             android:id="@+id/close_right"
             android:layout_width="24dp"
             android:layout_height="24dp"
-            app:tint="@color/md_white_1000"
+            app:tint="?attr/colorOnErrorContainer"
             android:layout_gravity="end|center"
             android:contentDescription="@string/cancel"
             android:layout_marginEnd="21dp"
@@ -27,7 +29,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:visibility="gone"
-        android:background="@color/material_red_500">
+        android:background="?attr/colorErrorContainer">
 
         <ImageView
             android:id="@+id/close_left"
@@ -36,7 +38,7 @@
             android:contentDescription="@string/cancel"
             android:layout_gravity="start|center"
             android:layout_marginStart="21dp"
-            app:tint="@color/md_white_1000"
+            app:tint="?attr/colorOnErrorContainer"
             android:src="@drawable/ic_close_24dp" />
     </FrameLayout>
     <androidx.constraintlayout.widget.ConstraintLayout
@@ -44,7 +46,8 @@
         android:id="@+id/front_view"
         android:layout_height="wrap_content"
         android:background="?attr/background"
-        android:paddingTop="@dimen/material_component_lists_padding_above_list">
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp">
 
         <ImageView
             android:id="@+id/reorder"
@@ -68,7 +71,8 @@
             android:layout_toEndOf="@id/reorder"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textAppearance="?textAppearanceBodyMedium"
+            android:textAppearance="?attr/textAppearanceTitleMedium"
+            android:textColor="?attr/colorOnSurface"
             app:layout_constraintEnd_toStartOf="@+id/download_progress_text"
             app:layout_constraintStart_toEndOf="@+id/reorder"
             app:layout_constraintTop_toTopOf="parent"
@@ -82,7 +86,8 @@
             android:layout_toEndOf="@id/reorder"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textAppearance="?textAppearanceBodySecondary"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant"
             app:layout_constraintEnd_toStartOf="@+id/download_menu"
             android:layout_marginEnd="16dp"
             app:layout_constraintStart_toStartOf="@+id/title"
@@ -106,7 +111,7 @@
             android:layout_width="0dp"
             android:layout_marginTop="6dp"
             android:orientation="horizontal"
-            android:layout_height="8dp"
+            android:layout_height="4dp"
             android:layout_marginBottom="8dp"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toStartOf="@+id/download_menu"
@@ -117,12 +122,12 @@
         <com.google.android.material.progressindicator.LinearProgressIndicator
             android:id="@+id/download_progress"
             android:layout_width="0dp"
-            app:wavelength="30dp"
-            app:waveAmplitude="2dp"
-            app:waveSpeed="10dp"
             tools:progress="30"
             android:layout_marginTop="6dp"
-            android:layout_height="30dp"
+            android:layout_height="wrap_content"
+            app:trackThickness="4dp"
+            app:indicatorColor="?attr/colorPrimary"
+            app:trackColor="?attr/colorSurfaceVariant"
             android:layout_marginBottom="8dp"
             app:layout_constraintEnd_toEndOf="@id/progress_guide"
             app:layout_constraintStart_toStartOf="@id/progress_guide"
@@ -146,7 +151,7 @@
         <ImageView
             android:id="@+id/download_menu"
             android:layout_width="48dp"
-            android:layout_height="@dimen/material_component_lists_single_line_with_avatar_height"
+            android:layout_height="48dp"
             android:layout_toEndOf="@id/download_progress_text"
             android:contentDescription="@string/more"
             android:focusable="true"
