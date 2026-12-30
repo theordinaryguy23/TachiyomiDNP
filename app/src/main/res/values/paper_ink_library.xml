@@ -6,7 +6,6 @@
     <string name="paper_ink_resume_page_total">Page %1$d of %2$d</string>
     <string name="paper_ink_resume_description">Resume %1$s, %2$s</string>
     <string name="paper_ink_resume_unavailable">Reading position is no longer available. Pick a chapter from the library.</string>
-    <string name="paper_ink_shelves">Smart shelves</string>
     <string name="paper_ink_shelf_all">All</string>
     <string name="paper_ink_shelf_reading">Reading</string>
     <string name="paper_ink_shelf_unread">Unread</string>

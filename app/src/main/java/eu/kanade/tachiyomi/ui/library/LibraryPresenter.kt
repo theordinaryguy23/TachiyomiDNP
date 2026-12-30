@@ -224,10 +224,9 @@ class LibraryPresenter(
             }
         }
         val (library, hiddenItems) = getLibraryFromDB()
-        setDownloadCount(library)
+        setDownloadCount(library, hiddenItems)
         setUnreadBadge(library)
         setSourceLanguage(library)
-        setDownloadCount(hiddenItems)
         setUnreadBadge(hiddenItems)
         setSourceLanguage(hiddenItems)
         allLibraryItems = library
@@ -236,7 +235,7 @@ class LibraryPresenter(
         val shelf = selectedShelf
         val sorted = applySort(applyFilters(library, shelf))
         if (shelf == selectedShelf) {
-            sectionLibrary(sorted, freshStart)
+            sectionLibrary(sorted, freshStart, refreshResume = true)
         } else {
             requestFilterUpdate()
         }
@@ -246,8 +245,7 @@ class LibraryPresenter(
         val library = allLibraryItems
         val hidden = hiddenLibraryItems
         if (Refresh.DOWNLOAD_BADGES in changes) {
-            setDownloadCount(library)
-            setDownloadCount(hidden)
+            setDownloadCount(library, hidden)
         }
         if (Refresh.UNREAD_BADGES in changes) {
             setUnreadBadge(library)
@@ -262,7 +260,7 @@ class LibraryPresenter(
         val items = if (refilter) applyFilters(library, shelf) else libraryItems
         val sorted = if (refilter || Refresh.SORT in changes) applySort(items) else items
         if (shelf == selectedShelf) {
-            sectionLibrary(sorted)
+            sectionLibrary(sorted, refreshResume = false)
         } else {
             requestFilterUpdate()
         }
@@ -278,7 +276,7 @@ class LibraryPresenter(
         preferences.lastUsedCategory().set(order)
         val category = categories.find { it.order == order }?.id ?: return
         currentCategory = category
-        view?.onNextLibraryUpdate(sectionedLibraryItems[currentCategory] ?: blankItem())
+        view?.onNextLibraryUpdate(sectionedLibraryItems[currentCategory] ?: blankItem(), refreshResume = false)
     }
 
     fun blankItem(id: Int = currentCategory): List<LibraryItem> =
@@ -312,6 +310,7 @@ class LibraryPresenter(
                 libraryItems
             },
             true,
+            refreshResume = false,
         )
     }
 
@@ -323,6 +322,7 @@ class LibraryPresenter(
     private suspend fun sectionLibrary(
         items: List<LibraryItem>,
         freshStart: Boolean = false,
+        refreshResume: Boolean,
     ) {
         libraryItems = items
         val showAll =
@@ -351,6 +351,7 @@ class LibraryPresenter(
                     libraryItems
                 },
                 freshStart,
+                refreshResume,
             )
         }
     }
@@ -650,17 +651,17 @@ class LibraryPresenter(
      *
      * @param itemList the map of manga.
      */
-    private fun setDownloadCount(itemList: List<LibraryItem>) {
-        if (!preferences.downloadBadge().get()) {
-            // Unset download count if the preference is not enabled.
-            for (item in itemList) {
-                item.downloadCount = -1
+    private fun setDownloadCount(vararg itemLists: List<LibraryItem>) {
+        val enabled = preferences.downloadBadge().get()
+        val snapshot = LibraryDownloadCountSnapshot()
+        for (items in itemLists) {
+            for (item in items) {
+                item.downloadCount = if (enabled) {
+                    snapshot.count(item.manga.id) { downloadManager.getDownloadCount(item.manga) }
+                } else {
+                    -1
+                }
             }
-            return
-        }
-
-        for (item in itemList) {
-            item.downloadCount = downloadManager.getDownloadCount(item.manga)
         }
     }
 

@@ -11,19 +11,17 @@ internal data class LibraryResumeEntry(val manga: Manga, val chapter: Chapter)
 
 /** Read-only, local history queries. Call from IO, and only outside incognito mode. */
 internal object LibraryContinueReading {
-    // Bound discovery to the user's most recent titles, then resolve the exact chapter ID
-    // to avoid ambiguous chapter URL joins. No history is written by this feature.
-    fun latest(db: DatabaseHelper): LibraryResumeEntry? =
-        db.getRecentMangaLimit(offset = 50, isResuming = true).executeAsBlocking()
-            .asSequence()
-            .filter { it.manga.favorite && !it.chapter.read && it.history.last_read > 0L }
-            .mapNotNull { recent ->
-                val mangaId = recent.manga.id ?: return@mapNotNull null
-                val chapterId = recent.history.chapter_id
-                if (recent.chapter.id != chapterId) return@mapNotNull null
-                resolve(db, mangaId, chapterId)
-            }
+    fun latest(db: DatabaseHelper): LibraryResumeEntry? {
+        // Select only eligible IDs instead of hydrating all 50 recent Manga/Chapter/History triples.
+        val candidates = db.db.lowLevel().rawQuery(
+            RawQuery.builder().query(LibraryResumeCandidateQuery.sql).build(),
+        ).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getLong(0) to cursor.getLong(1)) }
+        }
+        return candidates.asSequence()
+            .mapNotNull { (mangaId, chapterId) -> resolve(db, mangaId, chapterId) }
             .firstOrNull()
+    }
 
     fun resolve(db: DatabaseHelper, mangaId: Long, chapterId: Long): LibraryResumeEntry? {
         val manga = db.getManga(mangaId).executeAsBlocking() ?: return null
