@@ -393,8 +393,7 @@ def candidate_library_journey(output, width, height, density, report):
     return r
 
 
-def run_case(output, phase, label, width, height, density, font, night, full):
-    output.mkdir(parents=True,exist_ok=True)
+def prepare_viewport(phase, width, height, density, font, night):
     adb("shell", "am", "force-stop", PACKAGE)
     adb("shell", "wm", "size", f"{width}x{height}")
     adb("shell", "wm", "density", str(density))
@@ -402,6 +401,54 @@ def run_case(output, phase, label, width, height, density, font, night, full):
     adb("shell", "cmd", "uimode", "night", night)
     set_theme("DEFAULT" if phase == "baseline" else "PAPER_INK")
     launch_library()
+
+
+def actual_manga_card(root, title=TITLE):
+    parents={child:parent for parent in root.iter() for child in parent}
+    for node in real_grid_title(root,title):
+        current=node
+        while current is not None:
+            if current.get("resource-id","").split("/")[-1]=="manga_layout" and current.get("clickable")=="true":
+                return current
+            current=parents.get(current)
+    return None
+
+
+def open_fixture_detail(output, width, height):
+    # Do not navigate from a pre-scroll accessibility snapshot. The real
+    # baseline evidence showed an offscreen fixture title after the perf loop.
+    # Fresh XML + the actual clickable manga_layout is required, not a text
+    # hit or the shelf Resume heading. A bounded swipe reveals the first card
+    # on compact viewports; returning to the top also undoes retained scroll.
+    def detail(root):
+        return nodes(root,texts=(TITLE,)) and nodes(root,resources=("manga_frame_layout","manga_header_layout","start_reading_button","manga_cover"))
+    for attempt in range(8):
+        r=ui()
+        card=actual_manga_card(r)
+        if card is not None:
+            # Tap the actual card, not the text-only child. Keep it clear of
+            # the visible play corner to enter details rather than reader.
+            tap(card)
+            try:
+                return await_ui(detail,"detail-card-tap",output,timeout=12)
+            except AssertionError:
+                r=ui()
+                if not nodes(r,resources=("library_layout","library_grid_recycler")):
+                    raise
+        y1,y2=int(height*.35),int(height*.72)
+        # A resume header may occupy the first screen at very large fonts.
+        # Reveal the grid with a brief upward swipe near the top, otherwise
+        # restore the synthetic first category by scrolling back down.
+        if nodes(r,resources=("resume_title","shelf_group")) and not nodes(r,resources=("manga_layout",)):
+            y1,y2=y2,y1
+        adb("shell","input","swipe",str(width//2),str(y1),str(width//2),str(y2),"450")
+        time.sleep(.6)
+    return await_ui(detail,"detail",output,timeout=10)
+
+
+def run_case(output, phase, label, width, height, density, font, night, full):
+    output.mkdir(parents=True,exist_ok=True)
+    prepare_viewport(phase,width,height,density,font,night)
     report = {"requested_viewport_px": [width,height], "density_dpi":density,
               "font_scale":font,"night_mode":night,
               "theme":"DEFAULT" if phase=="baseline" else "PAPER_INK"}
@@ -411,23 +458,8 @@ def run_case(output, phase, label, width, height, density, font, night, full):
     capture(output,"library",r,width,height,density,report)
     if phase == "candidate" and label == "normal-light":
         r=candidate_library_journey(output,width,height,density,report)
-    if label == "normal-light":
-        report["performance"] = measure_scroll(output,width,height)
-        launch_library()
-        r = await_ui(lambda root: nodes(root,resources=("library_layout","library_grid_recycler","manga_layout")),
-                     "library-after-scroll",output)
-    # A visible real title is preferred. Explicit manga shortcut fallback is
-    # the same production MainActivity intent used by the app's shortcuts.
-    title_nodes = real_grid_title(r)
-    if title_nodes:
-        tap(title_nodes[0])
-        report["detail_navigation"]="visible title tap"
-    else:
-        adb("shell","am","start","-W","-a","eu.kanade.tachiyomi.SHOW_MANGA","-n",MAIN,"--el","manga","2000000")
-        report["detail_navigation"]="existing app manga shortcut"
-    r = await_ui(lambda root: nodes(root, texts=(TITLE,)) and
-                 nodes(root, resources=("manga_frame_layout","manga_header_layout","start_reading_button","manga_cover")),
-                 "detail",output)
+    r=open_fixture_detail(output,width,height)
+    report["detail_navigation"]="fresh clickable library manga card"
     capture(output,"manga-detail",r,width,height,density,report)
     if full:
         # Resume/Start is a real user entry point, not a fake render.
@@ -492,6 +524,15 @@ def main():
     try:
         for c in MATRIX:
             run_case(args.output/c[0],args.phase,*c)
+        # Dedicated performance run *after* all navigation/captures. The
+        # earlier scroll benchmark left the Library at later categories and
+        # made real card selection race with the retained scroll position.
+        label,width,height,density,font,night,_=MATRIX[0]
+        normal=args.output/label
+        prepare_viewport(args.phase,width,height,density,font,night)
+        report=json.loads((normal/"evidence.json").read_text(encoding="utf-8"))
+        report["performance"]=measure_scroll(normal,width,height)
+        (normal/"evidence.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
     finally:
         adb("shell","am","force-stop",PACKAGE)
         adb("shell","wm","size","reset")

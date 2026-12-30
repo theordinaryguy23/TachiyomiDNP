@@ -50,6 +50,12 @@ class VisualTest(unittest.TestCase):
         self.assertEqual(len(native.real_grid_title(root)),1)
         self.assertTrue(native.real_grid_title(root)[0].get("resource-id").endswith("/title"))
 
+    def test_actual_card_requires_clickable_manga_parent(self):
+        r=ET.fromstring('<hierarchy><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/resume_title" text="A Paper Garden" bounds="[0,0][90,30]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/manga_layout" clickable="true" bounds="[1,30][90,60]"><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/title" text="A Paper Garden" bounds="[1,30][90,60]"/></node></hierarchy>')
+        self.assertTrue(native.actual_manga_card(r).get("resource-id").endswith("/manga_layout"))
+        r.find("node[@clickable='true']").set("clickable","false")
+        self.assertIsNone(native.actual_manga_card(r))
+
     def test_resume_requires_known_total_and_accessible_action(self):
         def make(page, description, clickable):
             root=ET.Element("hierarchy")
