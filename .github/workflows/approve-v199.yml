@@ -1,0 +1,47 @@
+name: Approved v1.9.9 publication dispatch
+on:
+  push:
+    branches: [ops/publish-v1.9.9]
+    paths: ['.github/workflows/approve-v199.yml']
+permissions:
+  contents: read
+concurrency:
+  group: approved-v199-publication
+  cancel-in-progress: false
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET: 6ca6359f4632920d92b9abcce8f1c993d5586b17
+      CANDIDATE: 48df5bc8c0d442f4681bd97943c85f351257ddaf
+      RUN_ID: '52672897646'
+    steps:
+      - name: Check exact approved source and strict QA then dispatch existing gated release
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          test "$repo" = theordinaryguy23/TachiyomiDNP
+          test "$(gh api "repos/$repo/git/ref/heads/main" --jq '.object.sha')" = "$TARGET"
+          candidate_tree="$(gh api "repos/$repo/git/commits/$CANDIDATE" --jq '.tree.sha')"
+          test "$(gh api "repos/$repo/git/commits/$TARGET" --jq '.tree.sha')" = "$candidate_tree"
+          gh api "repos/$repo/actions/runs/$RUN_ID" | jq -e --arg s "$CANDIDATE" '.head_sha == $s and .status == "completed" and .conclusion == "success"'
+          gh api "repos/$repo/actions/runs/$RUN_ID/jobs?per_page=100" |
+            jq -e '[.jobs[] | select(.name == "build" or .name == "debug-upgrade-smoke" or .name == "signed-candidate" or .name == "signed-upgrade-smoke")] | length == 4 and all(.conclusion == "success")'
+          if gh release view v1.9.9 --repo "$repo" >/dev/null 2>&1; then
+            echo 'Release already exists; refuse duplicate.' >&2
+            exit 1
+          fi
+          if gh api "repos/$repo/git/ref/tags/v1.9.9" > "$RUNNER_TEMP/existing-tag.json" 2>/dev/null; then
+            jq -e --arg target "$TARGET" '.object.type=="commit" and .object.sha==$target' "$RUNNER_TEMP/existing-tag.json"
+          else
+            gh api --method POST "repos/$repo/git/refs" -f ref=refs/tags/v1.9.9 -f sha="$TARGET" --jq '.object.sha'
+          fi
+          test "$(gh api "repos/$repo/git/ref/tags/v1.9.9" --jq '.object.sha')" = "$TARGET"
+          gh workflow run build.yml --repo "$repo" --ref v1.9.9 -f create_release=true -f prerelease=false
+          echo 'Existing supervised release workflow dispatched against approved tag; no APK published by this job.'
