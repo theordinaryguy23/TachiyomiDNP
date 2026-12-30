@@ -19,6 +19,10 @@ def compare(root):
                      for phase in ("baseline","candidate")]
         for field in ("requested_viewport_px","density_dpi","font_scale","night_mode"):
             assert manifests[0][field] == manifests[1][field], f"unmatched {case} {field}"
+        assert manifests[1]["detail_content_status"]=="loaded", f"Candidate detail failed in {case}"
+        base_status=manifests[0]["detail_content_status"]
+        assert base_status in ("loaded","baseline-local-source-error: Not used")
+        summary.setdefault("detail_content",{})[case]={"baseline":base_status,"candidate":"loaded"}
         sections.append(f"<h2>{html.escape(case)}</h2>")
         for screen in screens:
             for phase in ("baseline","candidate"):
@@ -29,10 +33,13 @@ def compare(root):
             summary["pairs"].append({"case":case,"screen":screen,"actual_px":a["pixels"],
                 "baseline_sha256":a["png_sha256"],"candidate_sha256":b["png_sha256"],
                 "baseline_accessibility":a["accessibility"],"candidate_accessibility":b["accessibility"]})
-            links=[f'<figure><figcaption>{p}</figcaption><img src="{p}/{case}/{screen}.png" loading="lazy"></figure>'
+            label={"baseline": "baseline (known LocalSource error)" if screen=="manga-detail" and base_status!="loaded" else "baseline", "candidate":"candidate"}
+            links=[f'<figure><figcaption>{label[p]}</figcaption><img src="{p}/{case}/{screen}.png" loading="lazy"></figure>'
                    for p in ("baseline","candidate")]
             sections.append(f"<h3>{html.escape(screen)}</h3><section>{''.join(links)}</section>")
         if case in ("normal-light","normal-dark"):
+            assert manifests[1]["reader_entry"]=="real manga detail Start/Resume"
+            summary.setdefault("reader_entry",{})[case]=[m["reader_entry"] for m in manifests]
             assert manifests[1]["resume_fixture_marker_observed"], "Candidate did not prove seeded resume page"
             summary.setdefault("resume",{})[case]={"baseline":manifests[0]["resume_fixture_marker_observed"],
                                                    "candidate":manifests[1]["resume_fixture_marker_observed"]}
@@ -66,7 +73,7 @@ def compare(root):
     (root/"compare.html").write_text("""<!doctype html><meta charset="utf-8">
 <title>TachiyomiDNP native Android screenshot review</title>
 <style>body{font:15px system-ui;margin:24px;background:#f7f5f0;color:#202124}section{display:flex;gap:24px;align-items:flex-start}figure{margin:0;width:min(48%,700px)}img{width:100%;height:auto;border:1px solid #b2b8c2}figcaption{margin:8px 0}h3{text-transform:capitalize}</style>
-<h1>Native baseline / candidate screenshot pairs</h1><p>Android 35 CI emulator. Same synthetic data, viewport, theme mode and route; images unedited. PAPER_INK compared with previous DEFAULT theme. No claim of real-phone speed or comprehensive accessibility certification.</p>
+<h1>Native baseline / candidate screenshot pairs</h1><p>Android 35 CI emulator. Same synthetic data, viewport and theme mode; images unedited. When v1.9.9's known LocalSource detail error is reproduced, the baseline reader uses its real Library Start Reading action instead. The candidate must load details and its actual CTA. PAPER_INK compared with previous DEFAULT theme. No claim of real-phone speed or comprehensive accessibility certification.</p>
 <p>See comparison.json for exact dimensions, hashes, semantic review and raw same-run performance checks.</p>"""
     + "".join(sections),encoding="utf-8")
     print("PASS:", len(summary["pairs"]), "matched native screenshot pairs")
