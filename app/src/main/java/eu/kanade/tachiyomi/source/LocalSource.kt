@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.util.chapter.ChapterRecognition
 import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
 import eu.kanade.tachiyomi.util.storage.DiskUtil
@@ -198,6 +199,21 @@ class LocalSource(
     }
 
     override suspend fun getLatestUpdates(page: Int) = getSearchManga(page, "", latestFilters)
+
+    // LocalSource implements the native suspend API, not the remote legacy Rx bridge.
+    override suspend fun getMangaUpdate(
+        manga: SManga,
+        chapters: List<SChapter>,
+        fetchDetails: Boolean,
+        fetchChapters: Boolean,
+    ): SMangaUpdate = localMangaUpdate(
+        manga = manga,
+        chapters = chapters,
+        fetchDetails = fetchDetails,
+        fetchChapters = fetchChapters,
+        getDetails = ::getMangaDetails,
+        getChapters = ::getChapterList,
+    )
 
     override suspend fun getMangaDetails(manga: SManga): SManga {
         val localDetails =
