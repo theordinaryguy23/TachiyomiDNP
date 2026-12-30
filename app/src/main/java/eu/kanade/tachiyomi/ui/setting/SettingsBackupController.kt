@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.setting
 
+import eu.kanade.tachiyomi.BuildConfig
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -59,6 +60,10 @@ class SettingsBackupController : SettingsController() {
     override fun setupPreferenceScreen(screen: PreferenceScreen) =
         screen.apply {
             titleRes = R.string.backup_and_restore
+            if (BuildConfig.IS_PREVIEW) {
+                infoPreference(R.string.preview_account_disabled)
+                return@apply
+            }
 
             preference {
                 key = "pref_create_backup"
@@ -311,6 +316,7 @@ class SettingsBackupController : SettingsController() {
         resultCode: Int,
         data: Intent?,
     ) {
+        if (BuildConfig.IS_PREVIEW) return
         if (data != null && resultCode == Activity.RESULT_OK) {
             val activity = activity ?: return
 
@@ -378,6 +384,7 @@ class SettingsBackupController : SettingsController() {
     }
 
     fun createBackup(flags: Int) {
+        if (BuildConfig.IS_PREVIEW) return
         backupFlags = flags
         try {
             // Use Android's built-in file creator

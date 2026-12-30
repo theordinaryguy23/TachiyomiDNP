@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.reader
 
+import eu.kanade.tachiyomi.util.system.PreviewIsolation
+import eu.kanade.tachiyomi.BuildConfig
 import android.app.Application
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -942,7 +944,7 @@ class ReaderViewModel(
 
         // Pictures directory.
         val baseDir =
-            Environment.getExternalStorageDirectory().absolutePath +
+            if (BuildConfig.IS_PREVIEW) PreviewIsolation.pictures(context).absolutePath else Environment.getExternalStorageDirectory().absolutePath +
                 File.separator + Environment.DIRECTORY_PICTURES +
                 File.separator + "TachiyomiDNP"
         val destDir =
@@ -983,7 +985,7 @@ class ReaderViewModel(
 
             // Pictures directory.
             val baseDir =
-                Environment.getExternalStorageDirectory().absolutePath +
+                if (BuildConfig.IS_PREVIEW) PreviewIsolation.pictures(context).absolutePath else Environment.getExternalStorageDirectory().absolutePath +
                     File.separator + Environment.DIRECTORY_PICTURES +
                     File.separator + "TachiyomiDNP"
             val destDir =

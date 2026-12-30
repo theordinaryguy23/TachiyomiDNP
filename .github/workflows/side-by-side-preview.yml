@@ -1,0 +1,73 @@
+name: Isolated Android 2.0 Preview
+on:
+  push:
+    branches: ['ops/v200-side-by-side-preview']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-and-coexist:
+    if: github.ref == 'refs/heads/ops/v200-side-by-side-preview'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+      - name: Build debug-signed isolated preview
+        run: |
+          ./gradlew :app:assemblePreviewDebug --no-daemon --stacktrace
+          mkdir -p "$RUNNER_TEMP/preview"
+          cp app/build/outputs/apk/preview/debug/TachiyomiDNP-Preview-2.0.0-debug-arm64-v8a.apk "$RUNNER_TEMP/preview/"
+          cp app/build/outputs/apk/preview/debug/TachiyomiDNP-Preview-2.0.0-debug-x86_64.apk "$RUNNER_TEMP/preview/"
+      - name: Verify identity, permissions, signer and ABI
+        run: |
+          set -euo pipefail
+          tools="$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d -printf '%f\n' | sort -V | tail -1)"
+          for apk in "$RUNNER_TEMP/preview/"*.apk; do
+            "$ANDROID_HOME/build-tools/$tools/apksigner" verify --verbose "$apk"
+            "$ANDROID_HOME/build-tools/$tools/aapt" dump badging "$apk" | tee "$apk.badging"
+            grep -F "package: name='eu.kanade.tachiyomi.dnp.preview'" "$apk.badging"
+            grep -F "application-label:'TachiyomiDNP Preview'" "$apk.badging"
+            ! grep -E "uses-permission: name='android.permission.(MANAGE_EXTERNAL_STORAGE|REQUEST_INSTALL_PACKAGES|REQUEST_DELETE_PACKAGES|UPDATE_PACKAGES_WITHOUT_USER_ACTION|QUERY_ALL_PACKAGES)'" "$apk.badging"
+            "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print "$apk" > "$apk.manifest.xml"
+            python3 scripts/verify-preview-manifest.py "$apk.manifest.xml"
+          done
+          grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/preview/"*arm64-v8a.apk.badging
+          grep -F "native-code: 'x86_64'" "$RUNNER_TEMP/preview/"*x86_64.apk.badging
+      - name: Fetch immutable official v1.9.9 baseline
+        run: |
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/preview/baseline.apk" 'https://github.com/theordinaryguy23/TachiyomiDNP/releases/download/v1.9.9/TachiyomiDNP-1.9.9-release-x86_64.apk'
+          echo "7178f7fc855bb2feec177702a02606cbf9d510abae1d875fa04def436a152fc5  $RUNNER_TEMP/preview/baseline.apk" | sha256sum -c -
+      - name: Coexistence gate on disposable offline Android 35 emulator
+        run: |
+          sudo chmod a+rw /dev/kvm
+          bash scripts/android-preview-coexistence.sh "$RUNNER_TEMP/preview/baseline.apk" "$RUNNER_TEMP/preview/TachiyomiDNP-Preview-2.0.0-debug-x86_64.apk"
+      - name: Publish private-to-workflow installable ARM64 preview artifact
+        run: |
+          cd "$RUNNER_TEMP/preview"
+          sha256sum TachiyomiDNP-Preview-2.0.0-debug-arm64-v8a.apk > PREVIEW-SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: TachiyomiDNP-2.0.0-side-by-side-preview-arm64
+          path: |
+            ${{ runner.temp }}/preview/TachiyomiDNP-Preview-2.0.0-debug-arm64-v8a.apk
+            ${{ runner.temp }}/preview/PREVIEW-SHA256SUMS
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: preview-coexistence-evidence
+          path: |
+            ${{ runner.temp }}/preview/*.badging
+            ${{ runner.temp }}/preview/*.manifest.xml
+            ${{ runner.temp }}/preview-coexist/*.log
+            ${{ runner.temp }}/preview-coexist/*.png
+            ${{ runner.temp }}/preview-coexist/*.sha256
+          if-no-files-found: ignore

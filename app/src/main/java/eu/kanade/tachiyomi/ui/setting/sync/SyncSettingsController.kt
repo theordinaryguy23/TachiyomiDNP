@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.setting.sync
 
+import eu.kanade.tachiyomi.BuildConfig
 import android.content.Intent
 import android.os.Bundle
 import androidx.preference.PreferenceScreen
@@ -30,6 +31,13 @@ class SyncSettingsController : SettingsController() {
 
     override fun setupPreferenceScreen(screen: PreferenceScreen): PreferenceScreen = screen.apply {
         titleRes = R.string.legacy_sync_recovery
+        if (BuildConfig.IS_PREVIEW) {
+            preference {
+                titleRes = R.string.preview_account_disabled
+                isSelectable = false
+            }
+            return@apply
+        }
         preference {
             key = "legacy_account"
             titleRes = R.string.pref_sync_account_none

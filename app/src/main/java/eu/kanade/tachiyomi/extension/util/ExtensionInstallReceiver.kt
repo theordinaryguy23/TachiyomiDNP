@@ -28,7 +28,10 @@ internal class ExtensionInstallReceiver(
      * Registers this broadcast receiver
      */
     fun register(context: Context) {
-        ContextCompat.registerReceiver(context, this, filter, ContextCompat.RECEIVER_EXPORTED)
+        ContextCompat.registerReceiver(
+            context, this, filter,
+            if (BuildConfig.IS_PREVIEW) ContextCompat.RECEIVER_NOT_EXPORTED else ContextCompat.RECEIVER_EXPORTED,
+        )
     }
 
     /**
@@ -36,9 +39,11 @@ internal class ExtensionInstallReceiver(
      */
     private val filter get() =
         IntentFilter().apply {
-            addAction(Intent.ACTION_PACKAGE_ADDED)
-            addAction(Intent.ACTION_PACKAGE_REPLACED)
-            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            if (!BuildConfig.IS_PREVIEW) {
+                addAction(Intent.ACTION_PACKAGE_ADDED)
+                addAction(Intent.ACTION_PACKAGE_REPLACED)
+                addAction(Intent.ACTION_PACKAGE_REMOVED)
+            }
             addAction(ACTION_EXTENSION_ADDED)
             addAction(ACTION_EXTENSION_REPLACED)
             addAction(ACTION_EXTENSION_REMOVED)

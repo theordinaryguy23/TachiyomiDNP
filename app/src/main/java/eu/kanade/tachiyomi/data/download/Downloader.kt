@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.download
 
+import eu.kanade.tachiyomi.BuildConfig
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -393,7 +394,7 @@ class Downloader(
         download.status = Download.State.DOWNLOADING
         var fallback = DownloadFailure.INVALID_LOCATION
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+            if (!BuildConfig.IS_PREVIEW && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
                 !Environment.isExternalStorageManager()
             ) {
                 val intent = Intent(

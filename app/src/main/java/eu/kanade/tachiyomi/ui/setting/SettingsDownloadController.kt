@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.setting
 
+import eu.kanade.tachiyomi.BuildConfig
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -31,6 +32,7 @@ class SettingsDownloadController : SettingsController() {
             preference {
                 key = Keys.downloadsDirectory
                 titleRes = R.string.download_location
+                isEnabled = !BuildConfig.IS_PREVIEW
                 onClick {
                     DownloadDirectoriesDialog(this@SettingsDownloadController).show()
                 }
@@ -157,6 +159,7 @@ class SettingsDownloadController : SettingsController() {
         resultCode: Int,
         data: Intent?,
     ) {
+        if (BuildConfig.IS_PREVIEW) return
         when (requestCode) {
             DOWNLOAD_DIR ->
                 if (data != null && resultCode == Activity.RESULT_OK) {
@@ -178,11 +181,13 @@ class SettingsDownloadController : SettingsController() {
     }
 
     fun predefinedDirectorySelected(selectedDir: String) {
+        if (BuildConfig.IS_PREVIEW) return
         val path = Uri.fromFile(File(selectedDir))
         preferences.downloadsDirectory().set(path.toString())
     }
 
     fun customDirectorySelected() {
+        if (BuildConfig.IS_PREVIEW) return
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), DOWNLOAD_DIR)
     }
 

@@ -53,9 +53,11 @@ object Migrations {
             if (BuildConfig.INCLUDE_UPDATER) {
                 AppUpdateJob.setupTask(context)
             }
-            ExtensionUpdateJob.setupTask(context)
-            LibraryUpdateJob.setupTask(context)
-            BackupCreatorJob.setupTask(context)
+            if (!BuildConfig.IS_PREVIEW) {
+                ExtensionUpdateJob.setupTask(context)
+                LibraryUpdateJob.setupTask(context)
+                BackupCreatorJob.setupTask(context)
+            }
 
             if (oldVersion == 0) {
                 return BuildConfig.DEBUG

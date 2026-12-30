@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.setting
 
+import eu.kanade.tachiyomi.BuildConfig
 import android.app.Activity
 import androidx.preference.PreferenceGroup
 import androidx.preference.PreferenceScreen
@@ -35,6 +36,10 @@ class SettingsTrackingController :
     override fun setupPreferenceScreen(screen: PreferenceScreen) =
         screen.apply {
             titleRes = R.string.tracking
+            if (BuildConfig.IS_PREVIEW) {
+                infoPreference(R.string.preview_account_disabled)
+                return@apply
+            }
 
             switchPreference {
                 key = Keys.autoUpdateTrack

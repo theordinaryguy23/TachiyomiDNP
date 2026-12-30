@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.extension.util
 
+import eu.kanade.tachiyomi.BuildConfig
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.Context
@@ -159,7 +160,7 @@ internal class ExtensionInstaller(private val context: Context) {
                     val installationResult = withTimeoutOrNull(INSTALL_TIMEOUT_MS) {
                         val prefs: PreferencesHelper = Injekt.get()
                         val extensionManager: ExtensionManager = Injekt.get()
-                        val selected = prefs.extensionInstaller().get()
+                        val selected = if (BuildConfig.IS_PREVIEW) PRIVATE else prefs.extensionInstaller().get()
                         val isPrivate = extensionManager.installedExtensionsFlow.value
                             .find { it.pkgName == pkgName }?.isShared == false
                         when {
@@ -374,6 +375,11 @@ internal class ExtensionInstaller(private val context: Context) {
     }
 
     fun uninstallApk(pkgName: String) {
+        if (BuildConfig.IS_PREVIEW) {
+            ExtensionLoader.uninstallPrivateExtension(context, pkgName)
+            ExtensionInstallReceiver.notifyRemoved(context, pkgName)
+            return
+        }
         if (context.isPackageInstalled(pkgName)) {
             @Suppress("DEPRECATION")
             val intent = Intent(Intent.ACTION_UNINSTALL_PACKAGE, "package:$pkgName".toUri())

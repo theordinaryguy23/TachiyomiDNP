@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.backup
 
+import eu.kanade.tachiyomi.BuildConfig
 import android.accounts.Account
 import android.content.Context
 import android.content.Intent
@@ -32,11 +33,11 @@ object GoogleDriveSyncHelper {
 
     private fun preferences(): PreferencesHelper = Injekt.get()
 
-    fun isLoggedIn(context: Context): Boolean = preferences().googleSyncAccount().get().isNotEmpty()
+    fun isLoggedIn(context: Context): Boolean = !BuildConfig.IS_PREVIEW && preferences().googleSyncAccount().get().isNotEmpty()
 
     fun isAutoSyncEnabled(context: Context): Boolean = isLoggedIn(context) && preferences().googleSyncEnabled().get()
 
-    internal fun accountKey(): String? = preferences().googleSyncAccount().get()
+    internal fun accountKey(): String? = if (BuildConfig.IS_PREVIEW) null else preferences().googleSyncAccount().get()
         .takeIf { it.isNotBlank() }
         ?.let(::fingerprint)
 
@@ -45,6 +46,7 @@ object GoogleDriveSyncHelper {
             .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     fun getGoogleSignInClient(context: Context): GoogleSignInClient {
+        check(!BuildConfig.IS_PREVIEW) { "Cloud backup is disabled in Preview" }
         val gso = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
             .requestEmail()
             .requestScopes(Scope("https://www.googleapis.com/auth/drive.appdata"))
@@ -53,6 +55,7 @@ object GoogleDriveSyncHelper {
     }
 
     fun handleSignInResult(context: Context, data: Intent?): String? {
+        if (BuildConfig.IS_PREVIEW) return null
         val task = GoogleSignIn.getSignedInAccountFromIntent(data)
         return try {
             val account = task.getResult(ApiException::class.java)
@@ -87,6 +90,7 @@ object GoogleDriveSyncHelper {
 
     suspend fun getAccessToken(context: Context, forceRefresh: Boolean = false): String =
         withContext(Dispatchers.IO) {
+            check(!BuildConfig.IS_PREVIEW) { "Cloud backup is disabled in Preview" }
             val email = preferences().googleSyncAccount().get()
             check(email.isNotBlank()) { "Google account not linked" }
             val account = Account(email, "com.google")

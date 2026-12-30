@@ -47,7 +47,8 @@ class SettingsBrowseController : SettingsController() {
                 switchPreference {
                     key = PreferenceKeys.automaticExtUpdates
                     titleRes = R.string.check_for_extension_updates
-                    defaultValue = true
+                    defaultValue = !BuildConfig.IS_PREVIEW
+                    isEnabled = !BuildConfig.IS_PREVIEW
 
                     onChange {
                         it as Boolean
@@ -74,6 +75,7 @@ class SettingsBrowseController : SettingsController() {
                         intListPreference(activity) {
                             key = PreferenceKeys.autoUpdateExtensions
                             titleRes = R.string.auto_update_extensions
+                            isEnabled = !BuildConfig.IS_PREVIEW
                             entryRange = 0..2
                             entriesRes =
                                 arrayOf(

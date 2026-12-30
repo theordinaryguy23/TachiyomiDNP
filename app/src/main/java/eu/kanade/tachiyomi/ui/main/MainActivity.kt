@@ -1019,6 +1019,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     }
 
     private fun showSyncOnboardingPrompt() {
+        if (BuildConfig.IS_PREVIEW) return
         if (!SyncOnboardingHelper.shouldShow(preferences)) return
         SyncOnboardingHelper.markShown(preferences)
         materialAlertDialog()

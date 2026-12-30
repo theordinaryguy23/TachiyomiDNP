@@ -90,8 +90,10 @@ class SettingsAdvancedController : SettingsController() {
                 key = "acra.enable"
                 titleRes = R.string.send_crash_report
                 summaryRes = R.string.helps_fix_bugs
-                defaultValue = true
+                defaultValue = !BuildConfig.IS_PREVIEW
+                isEnabled = !BuildConfig.IS_PREVIEW
                 onChange {
+                    if (BuildConfig.IS_PREVIEW) return@onChange false
                     try {
                         FirebaseCrashlytics.getInstance().setCrashlyticsCollectionEnabled(it as Boolean)
                     } catch (_: Exception) {
@@ -332,6 +334,7 @@ class SettingsAdvancedController : SettingsController() {
                 intListPreference(activity) {
                     bindTo(preferences.extensionInstaller())
                     titleRes = R.string.ext_installer_pref
+                    isEnabled = !BuildConfig.IS_PREVIEW
                     entriesRes =
                         arrayOf(
                             R.string.default_value,

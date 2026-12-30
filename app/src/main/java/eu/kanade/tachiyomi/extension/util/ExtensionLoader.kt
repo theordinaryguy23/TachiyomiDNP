@@ -152,7 +152,9 @@ internal object ExtensionLoader {
         val pkgManager = context.packageManager
 
         val installedPkgs =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (BuildConfig.IS_PREVIEW) {
+                emptyList()
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pkgManager.getInstalledPackages(PackageManager.PackageInfoFlags.of(PACKAGE_FLAGS.toLong()))
             } else {
                 pkgManager.getInstalledPackages(PACKAGE_FLAGS)
@@ -314,6 +316,7 @@ internal object ExtensionLoader {
                 null
             }
 
+        if (BuildConfig.IS_PREVIEW) return privatePkg
         val sharedPkg =
             try {
                 context.packageManager

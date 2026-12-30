@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.util.view
 
+import eu.kanade.tachiyomi.BuildConfig
 import android.Manifest
 import android.animation.Animator
 import android.animation.ValueAnimator
@@ -871,6 +872,7 @@ fun Controller.requestFilePermissionsSafe(
     showA11PermissionAnyway: Boolean = false,
 ) {
     val activity = activity ?: return
+    if (BuildConfig.IS_PREVIEW) return
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
         val permissions = mutableListOf(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         permissions.forEach { permission ->

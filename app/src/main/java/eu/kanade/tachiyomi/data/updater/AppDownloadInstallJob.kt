@@ -67,6 +67,7 @@ class AppDownloadInstallJob(
     }
 
     override suspend fun doWork(): Result {
+        if (BuildConfig.IS_PREVIEW) return Result.success()
         val idleRun = inputData.getBoolean(IDLE_RUN, false)
         // Legacy enqueued idle jobs may have been created before this preference changed.
         if (!AutomaticUpdatePolicy.appDownloadAllowed(idleRun, preferences.appShouldAutoUpdate())) {
@@ -283,6 +284,7 @@ class AppDownloadInstallJob(
             notifyOnInstall: Boolean,
             waitUntilIdle: Boolean = false,
         ) {
+            if (BuildConfig.IS_PREVIEW) return
             val shouldAutoUpdate = Injekt.get<PreferencesHelper>().appShouldAutoUpdate()
             if (!AutomaticUpdatePolicy.appDownloadAllowed(waitUntilIdle, shouldAutoUpdate)) return
 

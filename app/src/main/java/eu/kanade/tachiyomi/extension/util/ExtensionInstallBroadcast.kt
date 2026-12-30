@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.extension.util
 
+import eu.kanade.tachiyomi.BuildConfig
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -39,6 +40,7 @@ class ExtensionInstallBroadcast : BroadcastReceiver() {
         context: Context,
         intent: Intent,
     ) {
+        if (BuildConfig.IS_PREVIEW) return
         if (PACKAGE_INSTALLED_ACTION == intent.action) {
             packageInstallStep(context, intent)
             return
@@ -91,6 +93,7 @@ class ExtensionInstallBroadcast : BroadcastReceiver() {
             pkgName: String?,
             useActivityCallback: Boolean,
         ) {
+            check(!BuildConfig.IS_PREVIEW) { "Shared extension install is disabled in Preview" }
             val packageInstaller = context.packageManager.packageInstaller
             val extensionManager: ExtensionManager by injectLazy()
             if (!extensionManager.isActiveInstall(downloadId, pkgName)) return

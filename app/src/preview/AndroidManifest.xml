@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <!-- No access to the production app's shared storage or system-wide extensions. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:node="remove" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" tools:node="remove" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:node="remove" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove" />
+    <application android:label="@string/preview_app_label"
+        android:allowBackup="false" android:fullBackupContent="false"
+        android:requestLegacyExternalStorage="false"
+        tools:replace="android:label,android:allowBackup,android:fullBackupContent,android:requestLegacyExternalStorage">
+        <activity android:name=".ui.main.MainActivity" android:label="@string/preview_app_label"
+            tools:replace="android:label">
+            <intent-filter tools:node="removeAll" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Avoid taking production search, reader and OAuth callbacks. -->
+        <activity android:name=".ui.main.SearchActivity" android:exported="false" tools:replace="android:exported">
+            <intent-filter tools:node="removeAll" />
+        </activity>
+        <activity android:name=".ui.reader.ReaderActivity" android:exported="false" tools:replace="android:exported">
+            <intent-filter tools:node="removeAll" />
+        </activity>
+        <activity android:name=".ui.setting.track.MyAnimeListLoginActivity" tools:node="remove" />
+        <activity android:name=".ui.setting.track.AnilistLoginActivity" tools:node="remove" />
+        <activity android:name=".ui.setting.track.ShikimoriLoginActivity" tools:node="remove" />
+        <activity android:name=".ui.setting.track.BangumiLoginActivity" tools:node="remove" />
+        <receiver android:name=".data.sync.SyncBootReceiver" tools:node="remove" />
+        <receiver android:name=".data.updater.AppUpdateBroadcast" tools:node="remove" />
+        <receiver android:name=".extension.util.ExtensionInstallBroadcast" tools:node="remove" />
+        <activity android:name=".extension.util.ExtensionInstallActivity" tools:node="remove" />
+        <provider android:name="rikka.shizuku.ShizukuProvider" tools:node="remove" />
+        <provider android:name="com.google.firebase.provider.FirebaseInitProvider" tools:node="remove" />
+        <meta-data android:name="firebase_crashlytics_collection_enabled" android:value="false" tools:replace="android:value" />
+        <meta-data android:name="firebase_analytics_collection_deactivated" android:value="true" />
+    </application>
+</manifest>

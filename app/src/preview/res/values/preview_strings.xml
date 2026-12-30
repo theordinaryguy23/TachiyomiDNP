@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name" translatable="false">TachiyomiDNP Preview</string>
+    <string name="app_short_name" translatable="false">TachiyomiDNP Preview</string>
+    <string name="preview_app_label" translatable="false">TachiyomiDNP Preview</string>
+</resources>

@@ -59,6 +59,7 @@ android {
         buildConfigField("String", "BUILD_TIME", "\"${getBuildTime()}\"")
         buildConfigField("String", "BUILD_VERSION", "\"${getBuildVersion()}\"")
         buildConfigField("Boolean", "INCLUDE_UPDATER", "false")
+        buildConfigField("boolean", "IS_PREVIEW", "false")
         buildConfigField("boolean", "BETA", "false")
         // Consumed by ExtensionCompatibilityTest to guard the >= 26 invariant that
         // keeps kotlinx.serialization default methods from being desugared.
@@ -162,6 +163,12 @@ android {
         create("standard") {
             buildConfigField("Boolean", "INCLUDE_UPDATER", "true")
         }
+        create("preview") {
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+            buildConfigField("boolean", "IS_PREVIEW", "true")
+            buildConfigField("Boolean", "INCLUDE_UPDATER", "false")
+        }
         create("dev") {
             androidResources.localeFilters.clear()
             androidResources.localeFilters.add("en")
@@ -169,13 +176,20 @@ android {
     }
 
 androidComponents {
+    // A side-by-side preview is debug-signed only; never produce a release/beta preview.
+    beforeVariants { variant ->
+        if (variant.productFlavors.any { it.second == "preview" } && variant.buildType != "debug") {
+            variant.enable = false
+        }
+    }
     onVariants { variant ->
         val cleanVersion = AndroidVersions.versionName
         val buildType = variant.buildType ?: "release"
         variant.outputs.forEach { output ->
             val abiFilter = output.filters.find { it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI }
             val abi = abiFilter?.identifier ?: "universal"
-            output.outputFileName.set("TachiyomiDNP-$cleanVersion-$buildType-$abi.apk")
+            val prefix = if (variant.productFlavors.any { it.second == "preview" }) "TachiyomiDNP-Preview" else "TachiyomiDNP"
+            output.outputFileName.set("$prefix-$cleanVersion-$buildType-$abi.apk")
         }
     }
 }

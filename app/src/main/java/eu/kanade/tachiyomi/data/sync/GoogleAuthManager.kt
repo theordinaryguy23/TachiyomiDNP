@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.sync
 
+import eu.kanade.tachiyomi.BuildConfig
 import android.content.Context
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount
@@ -21,7 +22,7 @@ class GoogleAuthManager(private val context: Context) {
 
     private val firebaseAuth: FirebaseAuth? by lazy {
         try {
-            FirebaseAuth.getInstance()
+            if (BuildConfig.IS_PREVIEW) null else FirebaseAuth.getInstance()
         } catch (e: Exception) {
             Timber.w(e, "FirebaseAuth is unavailable")
             null
@@ -29,6 +30,7 @@ class GoogleAuthManager(private val context: Context) {
     }
 
     private val googleSignInClient: GoogleSignInClient by lazy {
+        check(!BuildConfig.IS_PREVIEW) { "Account sign-in is disabled in Preview" }
         val gsoBuilder = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
             .requestEmail()
 
@@ -59,7 +61,7 @@ class GoogleAuthManager(private val context: Context) {
      */
     fun getGoogleAccount(): GoogleSignInAccount? =
         try {
-            GoogleSignIn.getLastSignedInAccount(context)
+            if (BuildConfig.IS_PREVIEW) null else GoogleSignIn.getLastSignedInAccount(context)
         } catch (e: Exception) {
             null
         }

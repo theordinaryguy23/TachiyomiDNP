@@ -106,7 +106,7 @@ open class App :
                                 PendingIntent.getBroadcast(
                                     this@App,
                                     0,
-                                    Intent(ACTION_DISABLE_INCOGNITO_MODE),
+                                    Intent(ACTION_DISABLE_INCOGNITO_MODE).setPackage(packageName),
                                     PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE,
                                 )
                             setContentIntent(pendingIntent)

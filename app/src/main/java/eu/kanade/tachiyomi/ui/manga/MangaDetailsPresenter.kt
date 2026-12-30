@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.ui.manga
 
+import eu.kanade.tachiyomi.util.system.PreviewIsolation
+import eu.kanade.tachiyomi.BuildConfig
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
@@ -913,7 +915,10 @@ class MangaDetailsPresenter(
     fun saveCover(): Boolean =
         try {
             val directory =
-                if (preferences.folderPerManga().get()) {
+                if (BuildConfig.IS_PREVIEW) {
+                    val root = PreviewIsolation.pictures(preferences.context)
+                    if (preferences.folderPerManga().get()) File(root, DiskUtil.buildValidFilename(manga.title)) else root
+                } else if (preferences.folderPerManga().get()) {
                     val baseDir =
                         Environment.getExternalStorageDirectory().absolutePath +
                             File.separator + Environment.DIRECTORY_PICTURES +

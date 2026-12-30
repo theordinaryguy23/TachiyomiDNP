@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.source
 
+import eu.kanade.tachiyomi.util.system.PreviewIsolation
+import eu.kanade.tachiyomi.BuildConfig
 import android.content.Context
 import com.github.junrar.Archive
 import eu.kanade.tachiyomi.R
@@ -85,6 +87,7 @@ class LocalSource(
             }
 
         private fun getBaseDirectories(context: Context): List<File> {
+            if (BuildConfig.IS_PREVIEW) return listOf(PreviewIsolation.directory(context, "local"))
             val c = context.getString(R.string.app_name) + File.separator + "local"
             val oldLibrary = "Tachiyomi" + File.separator + "local"
             return DiskUtil

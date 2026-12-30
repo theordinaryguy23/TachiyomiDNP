@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.preference
 
+import eu.kanade.tachiyomi.util.system.PreviewIsolation
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
@@ -77,7 +78,7 @@ class PreferencesHelper(
     private val flowPrefs = FlowSharedPreferences(prefs)
 
     private val defaultDownloadsDir =
-        Uri.fromFile(
+        if (BuildConfig.IS_PREVIEW) Uri.fromFile(PreviewIsolation.directory(context, "downloads")) else Uri.fromFile(
             File(
                 Environment.getExternalStorageDirectory().absolutePath + File.separator +
                     context.getString(R.string.app_name),
@@ -86,7 +87,7 @@ class PreferencesHelper(
         )
 
     private val defaultBackupDir =
-        Uri.fromFile(
+        if (BuildConfig.IS_PREVIEW) Uri.fromFile(PreviewIsolation.directory(context, "backups")) else Uri.fromFile(
             File(
                 Environment.getExternalStorageDirectory().absolutePath + File.separator +
                     context.getString(R.string.app_name),
@@ -218,7 +219,7 @@ class PreferencesHelper(
 
     fun preloadSize() = flowPrefs.getInt(Keys.preloadSize, 10)
 
-    fun autoUpdateTrack() = prefs.getBoolean(Keys.autoUpdateTrack, true)
+    fun autoUpdateTrack() = !BuildConfig.IS_PREVIEW && prefs.getBoolean(Keys.autoUpdateTrack, true)
 
     fun trackMarkedAsRead() = prefs.getBoolean(Keys.trackMarkedAsRead, false)
 
@@ -318,7 +319,7 @@ class PreferencesHelper(
 
     fun librarySortingAscending() = flowPrefs.getBoolean("library_sorting_ascending", true)
 
-    fun automaticExtUpdates() = flowPrefs.getBoolean(Keys.automaticExtUpdates, true)
+    fun automaticExtUpdates() = flowPrefs.getBoolean(Keys.automaticExtUpdates, !BuildConfig.IS_PREVIEW)
 
     // Never seed a remote source. Explicitly saved repository choices (including empty) stay intact.
     fun extensionRepos() = flowPrefs.getStringSet("extension_repos", emptySet())
@@ -490,11 +491,11 @@ class PreferencesHelper(
 
     fun sideNavMode() = flowPrefs.getInt(Keys.sideNavMode, 0)
 
-    fun appShouldAutoUpdate() = prefs.getInt(Keys.shouldAutoUpdate, AppDownloadInstallJob.ONLY_ON_UNMETERED)
+    fun appShouldAutoUpdate() = if (BuildConfig.IS_PREVIEW) AppDownloadInstallJob.NEVER else prefs.getInt(Keys.shouldAutoUpdate, AppDownloadInstallJob.ONLY_ON_UNMETERED)
 
-    fun autoUpdateExtensions() = prefs.getInt(Keys.autoUpdateExtensions, AppDownloadInstallJob.ONLY_ON_UNMETERED)
+    fun autoUpdateExtensions() = if (BuildConfig.IS_PREVIEW) AppDownloadInstallJob.NEVER else prefs.getInt(Keys.autoUpdateExtensions, AppDownloadInstallJob.ONLY_ON_UNMETERED)
 
-    fun extensionInstaller() = flowPrefs.getInt("extension_installer", ExtensionInstaller.PACKAGE_INSTALLER)
+    fun extensionInstaller() = flowPrefs.getInt("extension_installer", if (BuildConfig.IS_PREVIEW) ExtensionInstaller.PRIVATE else ExtensionInstaller.PACKAGE_INSTALLER)
 
     fun filterChapterByRead() = flowPrefs.getInt(Keys.defaultChapterFilterByRead, Manga.SHOW_ALL)
 
