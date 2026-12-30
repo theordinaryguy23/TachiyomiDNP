@@ -98,6 +98,21 @@ class LibraryPresenter(
         private set
     private var hiddenLibraryItems: List<LibraryItem> = emptyList()
     var forceShowAllCategories = false
+
+    @Volatile
+    internal var selectedShelf: LibraryShelf = LibraryShelf.ALL
+        private set
+
+    internal fun selectShelf(shelf: LibraryShelf) {
+        if (selectedShelf == shelf) return
+        selectedShelf = shelf
+        requestFilterUpdate()
+    }
+
+    internal suspend fun getContinueReading(): LibraryResumeEntry? =
+        withContext(Dispatchers.IO) {
+            if (preferences.incognitoMode().get()) null else LibraryContinueReading.latest(db)
+        }
     val showAllCategories
         get() = forceShowAllCategories || preferences.showAllCategories().get()
 
@@ -129,7 +144,7 @@ class LibraryPresenter(
         val isSubController = controllerIsSubClass
         super.onDestroy()
         if (!isSubController) {
-            lastLibraryItems = libraryItems
+            lastLibraryItems = libraryItems.takeIf { selectedShelf == LibraryShelf.ALL }
             lastCategories = categories
             lastAllLibraryItems = allLibraryItems
         }
@@ -218,7 +233,13 @@ class LibraryPresenter(
         allLibraryItems = library
         hiddenLibraryItems = hiddenItems
         val freshStart = libraryItems.isEmpty()
-        sectionLibrary(applySort(applyFilters(library)), freshStart)
+        val shelf = selectedShelf
+        val sorted = applySort(applyFilters(library, shelf))
+        if (shelf == selectedShelf) {
+            sectionLibrary(sorted, freshStart)
+        } else {
+            requestFilterUpdate()
+        }
     }
 
     private suspend fun updateLibrary(changes: Set<Refresh>) {
@@ -237,8 +258,14 @@ class LibraryPresenter(
             setSourceLanguage(hidden)
         }
         val refilter = Refresh.FILTER in changes || Refresh.DOWNLOAD_BADGES in changes
-        val items = if (refilter) applyFilters(library) else libraryItems
-        sectionLibrary(if (refilter || Refresh.SORT in changes) applySort(items) else items)
+        val shelf = selectedShelf
+        val items = if (refilter) applyFilters(library, shelf) else libraryItems
+        val sorted = if (refilter || Refresh.SORT in changes) applySort(items) else items
+        if (shelf == selectedShelf) {
+            sectionLibrary(sorted)
+        } else {
+            requestFilterUpdate()
+        }
     }
 
     private fun reorderCategories(categories: List<Category>) {
@@ -276,7 +303,11 @@ class LibraryPresenter(
         view?.onNextLibraryUpdate(
             if (!show) {
                 sectionedLibraryItems[currentCategory]
-                    ?: sectionedLibraryItems[categories.firstOrNull()?.id] ?: blankItem()
+                    ?: if (selectedShelf == LibraryShelf.ALL) {
+                            sectionedLibraryItems[categories.firstOrNull()?.id] ?: blankItem()
+                        } else {
+                            blankItem(currentCategory)
+                        }
             } else {
                 libraryItems
             },
@@ -311,7 +342,11 @@ class LibraryPresenter(
             view?.onNextLibraryUpdate(
                 if (!showAll) {
                     sectionedLibraryItems[currentCategory]
-                        ?: sectionedLibraryItems[categories.firstOrNull()?.id] ?: blankItem()
+                        ?: if (selectedShelf == LibraryShelf.ALL) {
+                            sectionedLibraryItems[categories.firstOrNull()?.id] ?: blankItem()
+                        } else {
+                            blankItem(currentCategory)
+                        }
                 } else {
                     libraryItems
                 },
@@ -325,7 +360,7 @@ class LibraryPresenter(
      *
      * @param items the items to filter.
      */
-    private fun applyFilters(items: List<LibraryItem>): List<LibraryItem> {
+    private fun applyFilters(items: List<LibraryItem>, shelf: LibraryShelf = selectedShelf): List<LibraryItem> {
         val filterDownloaded = preferences.filterDownloaded().get()
 
         val filterUnread = preferences.filterUnread().get()
@@ -343,7 +378,7 @@ class LibraryPresenter(
         val filterTrackers = FilterBottomSheet.FILTER_TRACKER
 
         val filtersOff =
-            view?.isSubClass != true &&
+            view?.isSubClass != true && shelf == LibraryShelf.ALL &&
                 (filterDownloaded == 0 && filterUnread == 0 && filterCompleted == 0 &&
                     filterTracked == 0 && filterMangaType == 0 && filterBookmarked == 0)
         hasActiveFilters = !filtersOff
@@ -351,6 +386,26 @@ class LibraryPresenter(
         val hiddenByCategory by lazy { hiddenLibraryItems.groupBy { it.header.catId } }
         val tracksByManga by lazy { db.getLibraryTracks().executeAsBlocking().groupBy { it.manga_id } }
         val tracksFor: (LibraryItem) -> List<Track> = { tracksByManga[it.manga.id].orEmpty() }
+        // Match the shelf independently of display badges and reuse values for titles in several categories.
+        val partialHistory by lazy {
+            if (preferences.incognitoMode().get()) emptySet() else LibraryContinueReading.partialMangaIds(db)
+        }
+        val downloads = mutableMapOf<Long?, Boolean>()
+        fun matchesShelf(item: LibraryItem): Boolean {
+            if (controllerIsSubClass || shelf == LibraryShelf.ALL) return true
+            val manga = item.manga
+            return shelf.matches(
+                read = manga.read,
+                unread = manga.unread,
+                completed = manga.status == SManga.COMPLETED,
+                hasPartialHistory = shelf == LibraryShelf.READING && manga.read == 0 && manga.id?.let { it in partialHistory } == true,
+                downloaded = {
+                    downloads.getOrPut(manga.id) {
+                        manga.isLocal() || if (item.downloadCount >= 0) item.downloadCount > 0 else downloadManager.getDownloadCount(manga) > 0
+                    }
+                },
+            )
+        }
         val filteredItems =
             items
                 .filter f@{ item ->
@@ -360,7 +415,7 @@ class LibraryPresenter(
                             return@f filtersOff
                         } else {
                             return@f subItems.any {
-                                matchesFilters(
+                                matchesShelf(it) && matchesFilters(
                                     it,
                                     filterDownloaded,
                                     filterUnread,
@@ -382,7 +437,7 @@ class LibraryPresenter(
                         }
                     }
                     val matches =
-                        matchesFilters(
+                        matchesShelf(item) && matchesFilters(
                             item,
                             filterDownloaded,
                             filterUnread,

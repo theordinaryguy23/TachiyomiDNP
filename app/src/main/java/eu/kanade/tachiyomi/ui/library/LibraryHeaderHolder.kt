@@ -164,13 +164,13 @@ class LibraryHeaderHolder(
             topMargin =
                 (
                     when {
-                        shorterMargin -> 2
-                        previousIsCollapsed -> 5
-                        else -> 32
+                        shorterMargin -> 8
+                        previousIsCollapsed -> 8
+                        else -> 24
                     }
                 ).dpToPx
         }
-        binding.rearView.updatePadding(top = binding.categoryTitle.marginTop - 6)
+        binding.rearView.updatePadding(top = (binding.categoryTitle.marginTop - 6.dpToPx).coerceAtLeast(0))
         val category = item.category
 
         val isFilteredList =

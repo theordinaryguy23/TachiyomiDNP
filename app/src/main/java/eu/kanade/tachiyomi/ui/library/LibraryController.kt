@@ -201,6 +201,9 @@ open class LibraryController(
 
     private var observeLater: Boolean = false
     var searchItem = SearchGlobalItem()
+    private val shelfItem = LibraryShelfItem()
+    private var continueReadingJob: Job? = null
+    private var resumeOpenJob: Job? = null
     private var performFilterJob: Job? = null
     private var pendingLibraryUpdate: (() -> Unit)? = null
 
@@ -618,6 +621,21 @@ open class LibraryController(
         setRecyclerLayout()
         binding.libraryGridRecycler.recycler.setHasFixedSize(true)
         binding.libraryGridRecycler.recycler.adapter = adapter
+        if (!isSubClass) {
+            adapter.addScrollableHeader(shelfItem)
+            refreshContinueReading()
+            preferences.incognitoMode().asFlow().drop(1).onEach { enabled ->
+                if (enabled) {
+                    continueReadingJob?.cancel()
+                    resumeOpenJob?.cancel()
+                    shelfItem.resume = null
+                    refreshShelfHeader()
+                } else {
+                    refreshContinueReading()
+                }
+                if (presenter.selectedShelf == LibraryShelf.READING) presenter.requestFilterUpdate()
+            }.launchIn(viewScope)
+        }
 
         adapter.fastScroller = binding.fastScroller
         binding.fastScroller.controller = this
@@ -1034,14 +1052,14 @@ open class LibraryController(
             if (libraryLayout == LibraryItem.LAYOUT_LIST) {
                 spanCount = 1
                 updatePaddingRelative(
-                    start = 0,
-                    end = 0,
+                    start = 8.dpToPx,
+                    end = 8.dpToPx,
                 )
             } else {
                 setGridSize(preferences)
                 updatePaddingRelative(
-                    start = 5.dpToPx,
-                    end = 5.dpToPx,
+                    start = 10.dpToPx,
+                    end = 10.dpToPx,
                 )
             }
             (manager as? GridLayoutManager)?.spanSizeLookup =
@@ -1049,7 +1067,7 @@ open class LibraryController(
                     override fun getSpanSize(position: Int): Int {
                         if (libraryLayout == LibraryItem.LAYOUT_LIST) return managerSpanCount
                         val item = this@LibraryController.mAdapter?.getItem(position)
-                        return if (item is LibraryHeaderItem || item is SearchGlobalItem || (item is LibraryItem && item.manga.isBlank())) {
+                        return if (item is LibraryHeaderItem || item is SearchGlobalItem || item is LibraryShelfItem || (item is LibraryItem && item.manga.isBlank())) {
                             managerSpanCount
                         } else {
                             1
@@ -1132,12 +1150,14 @@ open class LibraryController(
             tempItems?.let { onNextLibraryUpdate(it) }
             tempItems = null
         }
+        if (changeType.isEnter && isBindingInitialized) refreshContinueReading()
     }
 
     override fun onActivityResumed(activity: Activity) {
         super.onActivityResumed(activity)
         if (!isBindingInitialized) return
         updateFilterSheetY()
+        refreshContinueReading()
         if (observeLater) {
             presenter.getLibrary()
         }
@@ -1158,6 +1178,11 @@ open class LibraryController(
         displaySheet = null
         performFilterJob?.cancel()
         performFilterJob = null
+        continueReadingJob?.cancel()
+        continueReadingJob = null
+        resumeOpenJob?.cancel()
+        resumeOpenJob = null
+        shelfItem.resume = null
         pendingLibraryUpdate = null
         mAdapter = null
         saveStaggeredState()
@@ -1182,13 +1207,85 @@ open class LibraryController(
             (activity as? MainActivity)?.showNotificationPermissionPrompt()
         }
         adapter.setItems(mangaMap)
+        // Favorites may have been removed or their reading state changed.
+        refreshContinueReading()
         // Follow the most recent dataset even if the user changes the query during filtering.
         pendingLibraryUpdate = { finishLibraryUpdate(freshStart) }
         requestLibraryFilter(debounce = false)
     }
 
+    internal fun selectShelf(shelf: LibraryShelf) {
+        if (isSubClass || presenter.selectedShelf == shelf) return
+        destroyActionModeIfNeeded()
+        shelfItem.empty = false
+        presenter.selectShelf(shelf)
+        refreshShelfHeader()
+        mAdapter?.isLongPressDragEnabled = canDrag()
+        binding.libraryGridRecycler.recycler.scrollToPosition(0)
+    }
+
+    private fun refreshShelfHeader() {
+        val target = mAdapter ?: return
+        if (isSubClass || !target.scrollableHeaders.contains(shelfItem)) return
+        shelfItem.selected = presenter.selectedShelf
+        shelfItem.showResume = query.isBlank() && presenter.selectedShelf == LibraryShelf.ALL &&
+            !preferences.incognitoMode().get()
+        target.updateItem(shelfItem)
+    }
+
+    private fun refreshContinueReading() {
+        if (isSubClass || mAdapter == null) return
+        continueReadingJob?.cancel()
+        if (preferences.incognitoMode().get()) {
+            shelfItem.resume = null
+            refreshShelfHeader()
+            return
+        }
+        val target = mAdapter
+        continueReadingJob = viewScope.launchUI {
+            val entry = try {
+                presenter.getContinueReading()
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                android.util.Log.w("LibraryController", "Could not load reading history", error)
+                null
+            }
+            if (mAdapter !== target || view == null || preferences.incognitoMode().get()) return@launchUI
+            shelfItem.resume = entry
+            refreshShelfHeader()
+        }
+    }
+
+    internal fun resumeFromShelf(entry: LibraryResumeEntry) {
+        if (preferences.incognitoMode().get() || mAdapter == null || actionMode != null) return
+        if (resumeOpenJob?.isActive == true) return
+        val mangaId = entry.manga.id ?: return
+        val chapterId = entry.chapter.id ?: return
+        resumeOpenJob = viewScope.launchUI {
+            val current = try {
+                withContext(Dispatchers.IO) { LibraryContinueReading.resolve(presenter.db, mangaId, chapterId) }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                android.util.Log.w("LibraryController", "Could not resolve resume", error)
+                null
+            }
+            if (view == null || preferences.incognitoMode().get() || !isControllerVisible) return@launchUI
+            if (current == null) {
+                view?.snack(R.string.paper_ink_resume_unavailable)
+                refreshContinueReading()
+                return@launchUI
+            }
+            val host = activity ?: return@launchUI
+            host.startActivity(ReaderActivity.newIntent(host, current.manga, current.chapter))
+        }
+    }
+
     private fun updateLibraryEmptyState() {
-        if (adapter.hasLibraryItems || (!isSubClass && query.isNotBlank())) {
+        if ((!isSubClass && presenter.selectedShelf != LibraryShelf.ALL && shelfItem.empty) ||
+            adapter.hasLibraryItems || (!isSubClass && query.isNotBlank())
+        ) {
             binding.emptyView.hide()
         } else {
             binding.emptyView.show(
@@ -1219,6 +1316,10 @@ open class LibraryController(
         fun publish(matches: List<LibraryItem>) {
             if (mAdapter !== target || view == null) return
             if (!target.publishFilter(request, matches)) return
+            shelfItem.empty = presenter.selectedShelf != LibraryShelf.ALL && matches.none {
+                !it.manga.isBlank() || (it.manga.isHidden() && it.manga.read > 0)
+            }
+            refreshShelfHeader()
             updateLibraryEmptyState()
             val callback = pendingLibraryUpdate
             pendingLibraryUpdate = null
@@ -1492,12 +1593,12 @@ open class LibraryController(
             val appbarOffset = if (index <= 0) 0 else -fullAppBarHeight!! + activityBinding.cardFrame.height
             val previousHeader = adapter.headerItems.getOrNull(index - 1) as? LibraryHeaderItem
             binding.libraryGridRecycler.recycler.scrollToPositionWithOffset(
-                headerPosition,
+                if (index == 0 && !isSubClass && query.isBlank()) 0 else headerPosition,
                 (
                     when {
-                        headerPosition == 0 -> 0
-                        previousHeader?.category?.isHidden == true -> (-3).dpToPx
-                        else -> (-30).dpToPx
+                        headerPosition == 0 || (index == 0 && !isSubClass && query.isBlank()) -> 0
+                        previousHeader?.category?.isHidden == true -> (-6).dpToPx
+                        else -> (-22).dpToPx
                     }
                 ) + appbarOffset,
             )
@@ -1562,14 +1663,15 @@ open class LibraryController(
         showAllCategoriesView?.isSelected = presenter.forceShowAllCategories
         if (this.query.isNotBlank()) {
             searchItem.string = this.query
-            if (adapter.scrollableHeaders.isEmpty() && !isSubClass) {
+            if (!isSubClass && !adapter.scrollableHeaders.contains(searchItem)) {
                 adapter.addScrollableHeader(searchItem)
             } else if (!isSubClass) {
                 adapter.updateItem(searchItem)
             }
-        } else if (this.query.isBlank() && adapter.scrollableHeaders.isNotEmpty()) {
-            adapter.removeAllScrollableHeaders()
+        } else if (adapter.scrollableHeaders.contains(searchItem)) {
+            adapter.removeScrollableHeader(searchItem)
         }
+        refreshShelfHeader()
         updateLibraryEmptyState()
         requestLibraryFilter(debounce = true)
         return true
@@ -1667,7 +1769,7 @@ open class LibraryController(
     }
 
     override fun canDrag(): Boolean {
-        val filterOff = query.isBlank() && !hasActiveFilters && presenter.groupType == BY_DEFAULT
+        val filterOff = query.isBlank() && !hasActiveFilters && presenter.selectedShelf == LibraryShelf.ALL && presenter.groupType == BY_DEFAULT
         return filterOff && adapter.mode != SelectableAdapter.Mode.MULTI
     }
 
@@ -1817,7 +1919,7 @@ open class LibraryController(
         if (adapter.isSelected(fromPosition)) toggleSelection(fromPosition)
         val item = adapter.getItem(fromPosition) as? LibraryItem ?: return false
         val newHeader = adapter.getSectionHeader(toPosition) as? LibraryHeaderItem
-        if (toPosition < 1) return false
+        if (toPosition < 1 || adapter.getItem(toPosition) !is LibraryItem) return false
         return (adapter.getItem(toPosition) !is LibraryHeaderItem) &&
             (
                 newHeader?.category?.id == item.manga.category ||
@@ -1983,6 +2085,10 @@ open class LibraryController(
         sortBy: Char,
     ) {
         val category = presenter.categories.find { it.id == catId }
+        if (presenter.selectedShelf != LibraryShelf.ALL && sortBy == LibrarySort.DragAndDrop.categoryValue) {
+            view?.snack(R.string.paper_ink_clear_shelf_to_reorder)
+            return
+        }
         if (category?.isDynamic == false && sortBy == LibrarySort.DragAndDrop.categoryValue) {
             val item = adapter.findCategoryHeader(catId) ?: return
             val libraryItems =
