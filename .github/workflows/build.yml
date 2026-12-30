@@ -276,7 +276,7 @@ jobs:
       - name: Verify every APK against the previous production signer
         run: |
           set -euo pipefail
-          baseline="$RUNNER_TEMP/tachi-v198-production.apk"
+          baseline="$RUNNER_TEMP/tachi-v199-production.apk"
           scripts/fetch-android-upgrade-baseline.sh "$baseline"
           scripts/verify-release-apks.sh app/build/outputs/apk/standard/release "$baseline"
           (cd app/build/outputs/apk/standard/release && sha256sum *.apk > SHA256SUMS)
@@ -311,7 +311,7 @@ jobs:
           set -euo pipefail
           sudo chmod a+rw /dev/kvm
           version="$(sed -nE 's/^ *const val versionName = "([^"]+)"$/\1/p' buildSrc/src/main/kotlin/Dependencies.kt)"
-          baseline="$RUNNER_TEMP/tachi-v198-production.apk"
+          baseline="$RUNNER_TEMP/tachi-v199-production.apk"
           scripts/fetch-android-upgrade-baseline.sh "$baseline"
           (cd "$RUNNER_TEMP/signed-tachi" && sha256sum --check SHA256SUMS)
           scripts/android-upgrade-smoke.sh "$baseline" "$RUNNER_TEMP/signed-tachi/TachiyomiDNP-$version-release-x86_64.apk" release

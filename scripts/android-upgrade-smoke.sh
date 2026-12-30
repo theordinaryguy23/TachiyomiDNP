@@ -95,16 +95,13 @@ launch() {
 }
 
 install "$baseline"
-if [[ "$mode" == release ]]; then
-    # Until 1.9.9 is public, retain the exact previous signed baseline (1.9.8).
-    verify_version 127
-else
-    verify_version 128
-fi
+# Both the pinned debug comparator and the immutable signed production
+# baseline are version 1.9.9 (code 128).
+verify_version 128
 launch baseline
 adb shell am force-stop "$package"
 if [[ "$mode" == debug || "$mode" == visual ]]; then
-    adb shell "run-as $package sh -c 'mkdir -p files && echo tachi-v198-upgrade-check > files/ci-upgrade-sentinel'"
+    adb shell "run-as $package sh -c 'mkdir -p files && echo tachi-v199-upgrade-check > files/ci-upgrade-sentinel'"
     # Only the disposable debuggable CI app is seeded; release app data remains inaccessible.
     # Preserve a WAL snapshot if present and let SQLite checkpoint it before installing the fixture.
     snapshot_db() {
@@ -171,7 +168,7 @@ if [[ "$mode" == visual ]]; then
 fi
 if [[ "$mode" == debug ]]; then
     sentinel="$(adb shell run-as "$package" cat files/ci-upgrade-sentinel | tr -d '\r')"
-    [[ "$sentinel" == 'tachi-v198-upgrade-check' ]] || { echo 'Private data sentinel missing' >&2; exit 1; }
+    [[ "$sentinel" == 'tachi-v199-upgrade-check' ]] || { echo 'Private data sentinel missing' >&2; exit 1; }
     adb shell am force-stop "$package"
     snapshot_db "$logs/candidate-readback.db"
     python3 "$repo/scripts/upgrade-library-fixture.py" verify "$logs/candidate-readback.db" | tee "$logs/fixture-after.log"
