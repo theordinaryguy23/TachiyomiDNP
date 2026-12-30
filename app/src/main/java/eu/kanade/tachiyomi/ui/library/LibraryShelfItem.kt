@@ -1,0 +1,94 @@
+package eu.kanade.tachiyomi.ui.library
+
+import android.view.View
+import androidx.core.view.ViewCompat
+import androidx.core.view.isVisible
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.StaggeredGridLayoutManager
+import coil.dispose
+import eu.davidea.flexibleadapter.FlexibleAdapter
+import eu.davidea.flexibleadapter.items.AbstractFlexibleItem
+import eu.davidea.flexibleadapter.items.IFlexible
+import eu.kanade.tachiyomi.R
+import eu.kanade.tachiyomi.data.image.coil.loadManga
+import eu.kanade.tachiyomi.databinding.PaperInkLibraryShelfBinding
+import eu.kanade.tachiyomi.ui.base.holder.BaseFlexibleViewHolder
+
+/** Full-width content header; independent of category headers and selection/drag operations. */
+internal class LibraryShelfItem : AbstractFlexibleItem<LibraryShelfItem.Holder>() {
+    var selected = LibraryShelf.ALL
+    var resume: LibraryResumeEntry? = null
+    var showResume = true
+    var empty = false
+
+    override fun getLayoutRes(): Int = R.layout.paper_ink_library_shelf
+
+    override fun createViewHolder(
+        view: View,
+        adapter: FlexibleAdapter<IFlexible<RecyclerView.ViewHolder>>,
+    ): Holder = Holder(view, adapter)
+
+    override fun bindViewHolder(
+        adapter: FlexibleAdapter<IFlexible<RecyclerView.ViewHolder>>,
+        holder: Holder,
+        position: Int,
+        payloads: MutableList<Any>,
+    ) {
+        holder.bind(selected, resume.takeIf { showResume }, empty && selected != LibraryShelf.ALL)
+        (holder.itemView.layoutParams as? StaggeredGridLayoutManager.LayoutParams)?.isFullSpan = true
+    }
+
+    override fun isSelectable() = false
+    override fun isDraggable() = false
+    override fun isSwipeable() = false
+    override fun equals(other: Any?) = this === other
+    override fun hashCode() = -101
+
+    class Holder(view: View, private val libraryAdapter: FlexibleAdapter<IFlexible<RecyclerView.ViewHolder>>) :
+        BaseFlexibleViewHolder(view, libraryAdapter, true) {
+        private val binding = PaperInkLibraryShelfBinding.bind(view)
+        private val controller get() = (libraryAdapter as? LibraryCategoryAdapter)?.controller
+        private val choices = mapOf(
+            LibraryShelf.ALL to binding.shelfAll,
+            LibraryShelf.READING to binding.shelfReading,
+            LibraryShelf.UNREAD to binding.shelfUnread,
+            LibraryShelf.DOWNLOADED to binding.shelfDownloaded,
+            LibraryShelf.COMPLETED to binding.shelfCompleted,
+        )
+
+        init {
+            ViewCompat.setAccessibilityHeading(binding.resumeHeading, true)
+            ViewCompat.setAccessibilityHeading(binding.shelfHeading, true)
+            choices.forEach { (shelf, chip) ->
+                chip.setOnClickListener {
+                    binding.shelfGroup.check(chip.id)
+                    controller?.selectShelf(shelf)
+                }
+            }
+        }
+
+        fun bind(shelf: LibraryShelf, entry: LibraryResumeEntry?, empty: Boolean) {
+            binding.shelfEmpty.isVisible = empty
+            choices[shelf]?.let { binding.shelfGroup.check(it.id) }
+            binding.resumeCard.isVisible = entry != null
+            binding.resumeCover.dispose()
+            binding.resumeCover.setImageDrawable(null)
+            binding.resumeButton.setOnClickListener(null)
+            if (entry == null) return
+            val context = itemView.context
+            binding.resumeCover.loadManga(entry.manga)
+            binding.resumeTitle.text = entry.manga.title
+            binding.resumeChapter.text = entry.chapter.name
+            binding.resumePage.text = context.getString(
+                R.string.paper_ink_resume_page,
+                entry.chapter.last_page_read.coerceAtLeast(0) + 1,
+            )
+            binding.resumeButton.contentDescription = context.getString(
+                R.string.paper_ink_resume_description,
+                entry.manga.title,
+                entry.chapter.name,
+            )
+            binding.resumeButton.setOnClickListener { controller?.resumeFromShelf(entry) }
+        }
+    }
+}

@@ -36,7 +36,7 @@ class LibraryListHolder(
     override fun onSetValues(item: LibraryItem) {
         setCards(adapter.showOutline, binding.card, binding.unreadDownloadBadge.root)
         binding.title.isVisible = true
-        binding.constraintLayout.minHeight = 56.dpToPx
+        binding.constraintLayout.minHeight = 80.dpToPx
         if (item.manga.isBlank()) {
             binding.constraintLayout.minHeight = 0
             binding.constraintLayout.updateLayoutParams<ViewGroup.MarginLayoutParams> {
@@ -60,10 +60,20 @@ class LibraryListHolder(
             binding.unreadDownloadBadge.badgeView.isVisible = false
             binding.padding.isVisible = false
             binding.subtitle.isVisible = false
+            binding.libraryReadingProgress.isVisible = false
             return
         }
         binding.constraintLayout.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-            height = 52.dpToPx
+            height = ViewGroup.MarginLayoutParams.WRAP_CONTENT
+        }
+        binding.card.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+            width = 48.dpToPx
+            height = 68.dpToPx
+        }
+        binding.card.radius = 8.dpToPx.toFloat()
+        binding.coverThumbnail.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+            width = 48.dpToPx
+            height = 68.dpToPx
         }
         binding.padding.isVisible = true
         binding.card.isVisible = true
@@ -88,13 +98,10 @@ class LibraryListHolder(
             }
 
         binding.subtitle.text = authorArtist.highlightText(item.filter, color)
-        binding.title.maxLines = 2
-        binding.title.post {
-            val hasAuthorInFilter =
-                item.filter.isNotBlank() && authorArtist.contains(item.filter, true)
-            binding.subtitle.isVisible = binding.title.lineCount <= 1 || hasAuthorInFilter
-            binding.title.maxLines = if (hasAuthorInFilter) 1 else 2
-        }
+        val hasAuthorInFilter = item.filter.isNotBlank() && authorArtist.contains(item.filter, true)
+        binding.title.maxLines = if (hasAuthorInFilter) 1 else 2
+        binding.subtitle.isVisible = authorArtist.isNotBlank()
+        bindReadingProgress(binding.libraryReadingProgress, item)
 
         // Update the cover.
         binding.coverThumbnail.dispose()
