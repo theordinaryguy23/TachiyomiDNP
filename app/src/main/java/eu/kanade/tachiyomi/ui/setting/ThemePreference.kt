@@ -6,7 +6,6 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.content.res.Configuration.UI_MODE_NIGHT_NO
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
-import android.graphics.Color
 import android.util.AttributeSet
 import android.view.View
 import androidx.appcompat.app.AppCompatDelegate
@@ -275,6 +274,9 @@ class ThemePreference
                     configuration.uiMode = if (item.isDarkTheme) UI_MODE_NIGHT_YES else UI_MODE_NIGHT_NO
                     val themeContext = context.createConfigurationContext(configuration)
                     themeContext.setTheme(item.theme.styleRes)
+                    if (item.isDarkTheme && preferences.themeDarkAmoled().get()) {
+                        themeContext.theme.applyStyle(R.style.ThemeOverlay_Tachiyomi_Amoled, true)
+                    }
                     val primaryText = themeContext.getResourceColor(android.R.attr.textColorPrimary)
                     val secondaryText = themeContext.getResourceColor(android.R.attr.textColorSecondary)
                     val background = themeContext.getResourceColor(R.attr.background)
@@ -298,9 +300,6 @@ class ThemePreference
                     binding.themeItem3.imageTintList =
                         ColorStateList.valueOf(inactiveTab)
                     binding.themeLayout.setBackgroundColor(background)
-                    if (item.isDarkTheme && preferences.themeDarkAmoled().get()) {
-                        binding.themeLayout.setBackgroundColor(Color.BLACK)
-                    }
                 }
 
                 override fun unbindView(item: ThemeItem) {

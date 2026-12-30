@@ -38,7 +38,8 @@ class SettingsAppearanceController : SettingsController() {
                         titleRes = R.string.app_theme
                         lastScrollPostionLight = lastThemeXLight
                         lastScrollPostionDark = lastThemeXDark
-                        summary = context.getString(context.getPrefTheme(preferences).nameRes)
+                        val selected = context.getPrefTheme(preferences)
+                        summary = context.getString(if (context.isInNightMode()) selected.darkNameRes else selected.nameRes)
                         activity = this@SettingsAppearanceController.activity
                     }
 
