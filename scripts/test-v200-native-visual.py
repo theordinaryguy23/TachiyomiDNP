@@ -50,6 +50,12 @@ class VisualTest(unittest.TestCase):
         self.assertEqual(len(native.real_grid_title(root)),1)
         self.assertTrue(native.real_grid_title(root)[0].get("resource-id").endswith("/title"))
 
+    def test_immersive_hint_exact_os_information(self):
+        r=ET.fromstring('<hierarchy><node package="android" resource-id="android:id/immersive_cling_title" text="Viewing full screen"/><node package="android" resource-id="android:id/ok" text="Got it" clickable="true" bounds="[0,0][96,96]"/></hierarchy>')
+        self.assertTrue(native.immersive_hint_ok(r).get("resource-id")=="android:id/ok")
+        r.find("node[@text='Viewing full screen']").set("text","Other confirmation")
+        self.assertIsNone(native.immersive_hint_ok(r))
+
     def test_notification_warning_exact_copy(self):
         r=ET.fromstring('<hierarchy><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/alertTitle" text="Warning" bounds="[0,0][96,96]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/message" text="Allowing notifications is recommended to keep your library and app up to date." bounds="[0,0][96,96]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/button1" text="OK" clickable="true" bounds="[0,0][96,96]"/></hierarchy>')
         self.assertTrue(native.notification_warning_ok(r).get("resource-id").endswith("/button1"))

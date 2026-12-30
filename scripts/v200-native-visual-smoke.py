@@ -133,6 +133,18 @@ def notification_warning_ok(root):
     return None
 
 
+def immersive_hint_ok(root):
+    # Exact Android first-use fullscreen information panel visible on the
+    # tested API35 emulator. This is not a permission or security decision.
+    known=any(n.get("package")=="android" and n.get("resource-id")=="android:id/immersive_cling_title"
+              and n.get("text")=="Viewing full screen" for n in root.iter("node"))
+    if known:
+        return next((n for n in root.iter("node") if n.get("package")=="android"
+                     and n.get("resource-id")=="android:id/ok" and n.get("text")=="Got it"
+                     and n.get("clickable")=="true"),None)
+    return None
+
+
 def await_ui(predicate, label, output, timeout=40):
     deadline = time.monotonic() + timeout
     last = None
@@ -149,6 +161,12 @@ def await_ui(predicate, label, output, timeout=40):
             if warning is not None:
                 ET.ElementTree(last).write(output/(label+"-notification-warning-dismissed.xml"),encoding="utf-8")
                 tap(warning)
+                time.sleep(.5)
+                continue
+            immersive=immersive_hint_ok(last)
+            if immersive is not None:
+                ET.ElementTree(last).write(output/(label+"-fullscreen-hint-dismissed.xml"),encoding="utf-8")
+                tap(immersive)
                 time.sleep(.5)
                 continue
             if predicate(last):
@@ -331,15 +349,48 @@ def real_grid_title(root, title=TITLE):
 
 
 def loaded_reader_page(output, label, require_resume=False):
-    deadline = time.monotonic() + 40
+    deadline = time.monotonic() + 60
+    tutorial_tapped=False
+    last=None
+    opened_at=None
     while time.monotonic() < deadline:
         if READER in foreground():
-            png = adb("exec-out","screencap","-p",binary=True)
-            counts = marker_counts(png)
+            if opened_at is None:
+                opened_at=time.monotonic()
+            try:
+                last=ui()
+            except (ET.ParseError,subprocess.SubprocessError):
+                time.sleep(.5)
+                continue
+            immersive=immersive_hint_ok(last)
+            if immersive is not None:
+                ET.ElementTree(last).write(output/(label+"-fullscreen-hint-dismissed.xml"),encoding="utf-8")
+                tap(immersive)
+                time.sleep(.7)
+                continue
+            png=adb("exec-out","screencap","-p",binary=True)
+            counts=marker_counts(png)
             if sum(counts.values()) > 300:
                 if not require_resume or counts[EXPECTED_RESUME_MARKER] > 300:
-                    return ui()
+                    return last
+            # Exact diagnostic images showed both first-time reader tutorial
+            # overlays darken the page markers while the real page is loaded.
+            # The navigation overlay hides on a normal user tap; use the
+            # center menu region to avoid turning the page. One tap, then
+            # require the same strict unoccluded marker and preserve evidence.
+            if (not tutorial_tapped and time.monotonic()-opened_at>3
+                    and nodes(last,resources=("reader_layout","viewer_container"))
+                    and not nodes(last,resources=("please_wait",))):
+                (output/(label+"-before-tutorial-tap.png")).write_bytes(png)
+                ET.ElementTree(last).write(output/(label+"-before-tutorial-tap.xml"),encoding="utf-8")
+                w,h=png_dimensions(png)
+                adb("shell","input","tap",str(w//2),str(h//2))
+                tutorial_tapped=True
+                time.sleep(1.5)
+                continue
         time.sleep(.5)
+    if last is not None:
+        ET.ElementTree(last).write(output/(label+"-FAILED.xml"),encoding="utf-8")
     (output/(label+"-FAILED.png")).write_bytes(adb("exec-out","screencap","-p",binary=True))
     raise AssertionError(f"{label}: reader did not display the expected synthetic page")
 
