@@ -7,7 +7,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bottom_sheet_rounded_background"
-    android:backgroundTint="?colorPrimaryVariant"
+    android:backgroundTint="?attr/colorSurface"
     android:orientation="vertical"
     app:behavior_peekHeight="48sp"
     app:layout_behavior="com.google.android.material.bottomsheet.BottomSheetBehavior">
@@ -17,7 +17,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@drawable/bottom_sheet_rounded_background"
-        android:backgroundTint="?attr/colorPrimaryVariant"
+        android:backgroundTint="?attr/colorSurface"
         android:orientation="vertical"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
@@ -53,7 +53,7 @@
             android:maxLines="1"
             android:textAlignment="center"
             android:textColor="?actionBarTintColor"
-            android:textSize="18sp"
+            android:textSize="16sp"
             tools:text="Downloads" />
 
         <eu.kanade.tachiyomi.ui.base.CenteredToolbar

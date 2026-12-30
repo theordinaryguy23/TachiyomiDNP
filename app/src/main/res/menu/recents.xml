@@ -11,6 +11,12 @@
         app:showAsAction="ifRoom|collapseActionView" />
 
     <item
+        android:id="@+id/paper_ink_activity_downloads"
+        android:icon="@drawable/ic_file_download_24dp"
+        android:title="@string/download_queue"
+        app:showAsAction="ifRoom" />
+
+    <item
         android:id="@+id/display_options"
         android:icon="@drawable/ic_tune_24dp"
         android:title="@string/display_options"

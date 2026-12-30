@@ -10,6 +10,8 @@ import android.view.MenuItem
 import android.view.RoundedCorner
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
 import androidx.activity.BackEventCompat
 import androidx.appcompat.widget.SearchView
 import androidx.core.graphics.ColorUtils
@@ -22,6 +24,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
 import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.davidea.flexibleadapter.items.IFlexible
@@ -96,6 +99,10 @@ class BrowseController :
      * Adapter containing sources.
      */
     private var adapter: SourceAdapter? = null
+    private var installedSourceQuery = ""
+    private var installedSources = emptyList<IFlexible<*>>()
+    private var installedSourcesLoaded = false
+    private var lastUsedInstalledSource: SourceItem? = null
 
     var extQuery = ""
         private set
@@ -139,6 +146,8 @@ class BrowseController :
         binding.sourceRecycler.addItemDecoration(SourceDividerItemDecoration(view.context))
         adapter?.isSwipeEnabled = true
         adapter?.stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
+        // This header makes the three local Browse tasks discoverable before catalogue loading.
+        setLastUsedSource(lastUsedInstalledSource)
         scrollViewWith(
             binding.sourceRecycler,
             afterInsets = {
@@ -784,9 +793,7 @@ class BrowseController :
             R.id.action_sources_settings -> {
                 router.pushController(SettingsBrowseController().withFadeTransaction())
             }
-            R.id.action_source_health -> {
-                router.pushController(SourceHealthController().withFadeTransaction())
-            }
+            R.id.action_source_health -> openSourceHealth()
             else -> return super.onOptionsItemSelected(item)
         }
         return true
@@ -799,8 +806,9 @@ class BrowseController :
         sources: List<IFlexible<*>>,
         lastUsed: SourceItem?,
     ) {
-        adapter?.updateDataSet(sources, false)
-        setLastUsedSource(lastUsed)
+        installedSources = sources
+        installedSourcesLoaded = true
+        renderInstalledSources(lastUsed)
         if (isControllerVisible) {
             activityBinding?.appBar?.lockYPos = false
         }
@@ -810,11 +818,67 @@ class BrowseController :
      * Called to set the last used catalogue at the top of the view.
      */
     fun setLastUsedSource(item: SourceItem?) {
+        lastUsedInstalledSource = item
         adapter?.removeAllScrollableHeaders()
-        if (item != null) {
+        if (item != null && matchesInstalledSource(item)) {
             adapter?.addScrollableHeader(item)
             adapter?.addScrollableHeader(LangItem(SourcePresenter.LAST_USED_KEY))
         }
+        val distinct = installedSources.filterIsInstance<SourceItem>().distinctBy { it.source.id }
+        adapter?.addScrollableHeader(
+            BrowseActionsItem(
+                this,
+                installedSourceQuery,
+                installedSourcesLoaded,
+                distinct.count(::matchesInstalledSource),
+                distinct.size,
+                distinct.any { it.source !is LocalSource },
+            ),
+        )
+    }
+
+    private fun matchesInstalledSource(item: SourceItem): Boolean =
+        installedSourceQuery.isBlank() || runCatching {
+            SourceListFilter.matches(installedSourceQuery, item.source.name, item.source.lang)
+        }.getOrDefault(false)
+
+    private fun renderInstalledSources(lastUsed: SourceItem? = lastUsedInstalledSource) {
+        adapter?.updateDataSet(installedSources.filter { it !is SourceItem || matchesInstalledSource(it) }, false)
+        setLastUsedSource(lastUsed)
+    }
+
+    internal fun openSourceHealth() {
+        router.pushController(SourceHealthController().withFadeTransaction())
+    }
+
+    internal fun clearInstalledSourceFilter() {
+        installedSourceQuery = ""
+        renderInstalledSources()
+    }
+
+    internal fun showInstalledSourceFilter() {
+        val context = view?.context ?: return
+        val input = EditText(context).apply {
+            hint = context.getString(R.string.paper_ink_find_source_hint)
+            setSingleLine(true)
+            setText(installedSourceQuery)
+            selectAll()
+        }
+        val container = FrameLayout(context).apply {
+            setPadding(24.dpToPx, 8.dpToPx, 24.dpToPx, 0)
+            addView(input, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        MaterialAlertDialogBuilder(context)
+            .setTitle(R.string.paper_ink_find_source)
+            .setMessage(R.string.paper_ink_find_source_description)
+            .setView(container)
+            .setNegativeButton(R.string.cancel, null)
+            .setNeutralButton(R.string.paper_ink_clear_source_filter) { _, _ -> clearInstalledSourceFilter() }
+            .setPositiveButton(R.string.paper_ink_apply_source_filter) { _, _ ->
+                installedSourceQuery = input.text.toString().trim()
+                renderInstalledSources()
+            }
+            .show()
     }
 
     @Parcelize

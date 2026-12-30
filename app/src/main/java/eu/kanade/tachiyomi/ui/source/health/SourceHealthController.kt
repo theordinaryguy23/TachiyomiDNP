@@ -5,6 +5,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
@@ -22,6 +23,7 @@ import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.base.controller.BaseController
+import eu.kanade.tachiyomi.ui.source.SourceListFilter
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.view.copyToClipboard
 import eu.kanade.tachiyomi.util.view.scrollViewWith
@@ -43,6 +45,7 @@ class SourceHealthController : BaseController<SourceHealthControllerBinding>() {
     private val preferences: PreferencesHelper = Injekt.get()
     private val ledger = SourceHealthSession.ledger
     private val checking = MutableStateFlow<Long?>(null)
+    private val query = MutableStateFlow("")
 
     override fun getTitle() = resources?.getString(R.string.source_health_title)
     override fun createBinding(inflater: LayoutInflater) = SourceHealthControllerBinding.inflate(inflater)
@@ -53,6 +56,8 @@ class SourceHealthController : BaseController<SourceHealthControllerBinding>() {
         binding.recycler.layoutManager = LinearLayoutManager(view.context)
         binding.recycler.adapter = adapter
         scrollViewWith(binding.recycler, padBottom = true)
+        binding.searchInput.setText(query.value)
+        binding.searchInput.doAfterTextChanged { query.value = it?.toString().orEmpty() }
 
         binding.copyDiagnostics.setOnClickListener {
             if (!preferences.incognitoMode().get()) {
@@ -72,7 +77,8 @@ class SourceHealthController : BaseController<SourceHealthControllerBinding>() {
                 ledger.observations,
                 preferences.incognitoMode().asFlow(),
                 checking,
-            ) { sources, observations, incognito, checkingId ->
+                query,
+            ) { sources, observations, incognito, checkingId, filter ->
                 val rows = if (incognito) {
                     emptyList()
                 } else {
@@ -84,13 +90,26 @@ class SourceHealthController : BaseController<SourceHealthControllerBinding>() {
                             { it.source.lang },
                         ))
                 }
-                Triple(rows, incognito, checkingId)
-            }.collect { (rows, incognito, checkingId) ->
-                adapter.submitList(rows)
-                binding.copyDiagnostics.isEnabled = !incognito
-                binding.clearDiagnostics.isEnabled = !incognito && checkingId == null
-                binding.empty.isVisible = rows.isEmpty()
-                binding.empty.setText(if (incognito) R.string.source_health_incognito else R.string.source_health_no_sources)
+                val filtered = rows.filter { SourceListFilter.matches(filter, it.source.name, it.source.lang) }
+                HealthScreen(filtered, incognito, checkingId, rows.size, rows.count { it.observation != null }, filter)
+            }.collect { state ->
+                adapter.submitList(state.rows)
+                binding.searchBox.isVisible = !state.incognito
+                binding.healthSummary.isVisible = !state.incognito
+                if (state.incognito && query.value.isNotEmpty()) binding.searchInput.setText("")
+                binding.healthSummary.text = view.context.getString(
+                    R.string.paper_ink_health_summary, state.checked, state.total,
+                )
+                binding.copyDiagnostics.isEnabled = !state.incognito
+                binding.clearDiagnostics.isEnabled = !state.incognito && state.checkingId == null
+                binding.empty.isVisible = state.rows.isEmpty()
+                binding.empty.setText(
+                    when {
+                        state.incognito -> R.string.source_health_incognito
+                        state.filter.isNotBlank() && state.total > 0 -> R.string.paper_ink_health_no_matches
+                        else -> R.string.source_health_no_sources
+                    },
+                )
             }
         }
     }
@@ -143,6 +162,15 @@ class SourceHealthController : BaseController<SourceHealthControllerBinding>() {
         }
     }
 
+    private data class HealthScreen(
+        val rows: List<Row>,
+        val incognito: Boolean,
+        val checkingId: Long?,
+        val total: Int,
+        val checked: Int,
+        val filter: String,
+    )
+
     private data class Row(
         val source: CatalogueSource,
         val observation: SourceHealthLedger.Observation?,
@@ -175,6 +203,9 @@ class SourceHealthController : BaseController<SourceHealthControllerBinding>() {
             }.orEmpty()
             b.root.isEnabled = row.enabled
             b.root.setOnClickListener { if (row.enabled) click(row) }
+            b.healthAction.isEnabled = row.enabled
+            b.healthAction.contentDescription = context.getString(R.string.paper_ink_health_options_for, row.source.name)
+            b.healthAction.setOnClickListener { if (row.enabled) click(row) }
         }
 
         class Holder(val binding: SourceHealthRowBinding) : RecyclerView.ViewHolder(binding.root)

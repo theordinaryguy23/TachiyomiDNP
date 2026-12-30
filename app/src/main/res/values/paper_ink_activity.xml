@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paper_ink_activity_title">Activity</string>
+    <string name="paper_ink_activity_overview">Overview</string>
+    <string name="paper_ink_activity_timeline">Timeline</string>
+    <string name="paper_ink_search_activity">Search activity</string>
+    <string name="paper_ink_sources_loading">Loading installed sources…</string>
+    <string name="paper_ink_sources_no_matches">No sources match “%1$s”. Clear the filter to see all sources.</string>
+    <string name="paper_ink_sources_filtered">%1$d of %2$d sources match “%3$s”</string>
+    <string name="paper_ink_sources_empty">No enabled sources. Open Extensions to add one.</string>
+    <string name="paper_ink_sources_local_only">Only local reading is available. Open Extensions to add sources.</string>
+    <string name="paper_ink_find_source">Find installed source</string>
+    <string name="paper_ink_clear_source_filter">Clear source filter</string>
+    <string name="paper_ink_find_source_hint">Source name or language</string>
+    <string name="paper_ink_find_source_description">Filters installed sources only. Use global search to find manga across sources.</string>
+    <string name="paper_ink_apply_source_filter">Apply filter</string>
+    <string name="paper_ink_latest_from">Latest from %1$s</string>
+    <string name="paper_ink_health_summary">Checked %1$d of %2$d installed sources</string>
+    <string name="paper_ink_health_no_matches">No sources match this filter. Try a different name or language.</string>
+    <string name="paper_ink_health_options">Check or view details</string>
+    <string name="paper_ink_health_options_for">Check or view details for %1$s</string>
+    <string name="paper_ink_downloads_paused_summary">Paused · %1$d waiting · %2$d failed</string>
+    <string name="paper_ink_downloads_summary">Downloads · %1$d active · %2$d queued · %3$d failed</string>
+    <string name="paper_ink_clear_queue_title">Clear download queue</string>
+    <string name="paper_ink_clear_queue_message">Cancel all pending downloads? Manga already downloaded is not removed.</string>
+    <plurals name="paper_ink_sources_count">
+        <item quantity="one">%d installed source</item>
+        <item quantity="other">%d installed sources</item>
+    </plurals>
+</resources>
