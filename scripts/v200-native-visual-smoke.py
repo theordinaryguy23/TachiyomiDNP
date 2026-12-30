@@ -463,10 +463,21 @@ def candidate_library_journey(output, width, height, density, report):
     for target in ("shelf_reading","shelf_unread","shelf_completed"):
         tap(seek_shelf(r,target,width,output))
         if target=="shelf_completed":
-            predicate=lambda t: checked(t,target) and nodes(t,resources=("shelf_empty",)) and not real_grid_title(t)
+            # Selection replaces the dataset/header and can reset the row's
+            # horizontal scroll. Require actual empty result first, then
+            # reveal offscreen Completed again to inspect checked semantics.
+            empty=lambda t: nodes(t,resources=("shelf_empty",)) and not nodes(t,resources=("manga_layout",))
+            r=await_ui(empty,"completed-empty-content",output)
+            for _ in range(3):
+                seek_shelf(r,target,width,output)
+                r=ui()
+                if empty(r) and checked(r,target):
+                    break
+            else:
+                raise AssertionError("Completed shelf was empty but selected chip could not be observed")
         else:
             predicate=lambda t: checked(t,target) and real_grid_title(t) and not nodes(t,resources=("resume_title",))
-        r=await_ui(predicate,target,output)
+            r=await_ui(predicate,target,output)
         capture(output,"candidate-"+target,r,width,height,density,report)
     tap(seek_shelf(r,"shelf_all",width,output))
     r=await_ui(lambda t: checked(t,"shelf_all") and has_resume(t) and not nodes(t,resources=("shelf_empty",)),
