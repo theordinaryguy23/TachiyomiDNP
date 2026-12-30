@@ -470,10 +470,6 @@ class MangaDetailsController :
                     super.onScrolled(recyclerView, dx, dy)
                     if (!isTablet) {
                         updateToolbarTitleAlpha(isScrollingDown = dy > 0 && !binding.root.context.isTablet())
-                        val atTop = !recyclerView.canScrollVertically(-1)
-                        val tY = getHeader()?.binding?.backdrop?.translationY ?: 0f
-                        getHeader()?.binding?.backdrop?.translationY = max(0f, tY + dy * 0.25f)
-                        if (atTop) getHeader()?.binding?.backdrop?.translationY = 0f
                     }
                 }
 
@@ -481,9 +477,7 @@ class MangaDetailsController :
                     recyclerView: RecyclerView,
                     newState: Int,
                 ) {
-                    val atTop = !recyclerView.canScrollVertically(-1)
                     updateToolbarTitleAlpha()
-                    if (atTop) getHeader()?.binding?.backdrop?.translationY = 0f
                 }
             },
         )
@@ -1488,7 +1482,6 @@ class MangaDetailsController :
     override fun updateScroll() {
         updateToolbarTitleAlpha()
         if (!binding.recycler.canScrollVertically(-1)) {
-            getHeader()?.binding?.backdrop?.translationY = 0f
             activityBinding?.appBar?.y = 0f
             colorToolbar(isColor = false, animate = false)
         }

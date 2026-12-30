@@ -7,4 +7,13 @@
         android:icon="@drawable/ic_page_next_outline_24dp"
         android:title="@string/shift_one_page_over"
         app:showAsAction="ifRoom" />
+    <item
+        android:id="@+id/action_reader_chapters"
+        android:title="@string/view_chapters"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_reader_settings"
+        android:title="@string/reader_settings"
+        app:showAsAction="never" />
 </menu>

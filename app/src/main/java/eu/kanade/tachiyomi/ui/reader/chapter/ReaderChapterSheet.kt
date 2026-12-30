@@ -60,7 +60,7 @@ class ReaderChapterSheet
             viewModel = activity.viewModel
             val fullPrimary = activity.getResourceColor(R.attr.colorSurface)
 
-            val primary = ColorUtils.setAlphaComponent(fullPrimary, 200)
+            val primary = fullPrimary
 
             val hasLightNav = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1 || activity.isInNightMode()
             val navPrimary =
@@ -73,19 +73,23 @@ class ReaderChapterSheet
                     200,
                 )
             sheetBehavior = BottomSheetBehavior.from(this)
-            binding.chaptersButton.setOnClickListener {
+            val toggleChapters = View.OnClickListener {
                 if (sheetBehavior.isExpanded()) {
                     sheetBehavior?.collapse()
                 } else {
                     sheetBehavior?.expand()
                 }
             }
+            binding.chaptersButton.setOnClickListener(toggleChapters)
+            binding.topbarLayout.setOnClickListener(toggleChapters)
+            binding.topbarLayout.contentDescription = context.getString(R.string.paper_ink_chapter_panel)
 
             post {
                 binding.chapterRecycler.alpha = if (sheetBehavior.isExpanded()) 1f else 0f
                 binding.chapterRecycler.isClickable = sheetBehavior.isExpanded()
                 binding.chapterRecycler.isFocusable = sheetBehavior.isExpanded()
-                val canShowNav = viewModel.getCurrentChapter()?.pages?.size ?: 1 > 1
+                binding.chapterRecycler.importantForAccessibility = if (sheetBehavior.isExpanded()) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                val canShowNav = activity.shouldShowReaderNav()
                 if (canShowNav) {
                     activity.binding.readerNav.root.isVisible = sheetBehavior.isCollapsed()
                 }
@@ -123,7 +127,7 @@ class ReaderChapterSheet
                         p0: View,
                         state: Int,
                     ) {
-                        val canShowNav = (viewModel.getCurrentChapter()?.pages?.size ?: 1) > 1
+                        val canShowNav = activity.shouldShowReaderNav()
                         if (state == BottomSheetBehavior.STATE_COLLAPSED) {
                             sheetBehavior?.isHideable = false
                             (binding.chapterRecycler.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(
@@ -165,6 +169,9 @@ class ReaderChapterSheet
                             state == BottomSheetBehavior.STATE_EXPANDED
                         binding.chapterRecycler.isFocusable =
                             state == BottomSheetBehavior.STATE_EXPANDED
+                        binding.chapterRecycler.importantForAccessibility =
+                            if (state == BottomSheetBehavior.STATE_EXPANDED) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                            else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                         activity.reEnableBackPressedCallBack()
 
                         if ((

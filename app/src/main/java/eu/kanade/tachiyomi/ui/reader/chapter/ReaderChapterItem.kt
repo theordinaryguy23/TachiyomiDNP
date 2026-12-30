@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.reader.chapter
 import android.graphics.Typeface
 import android.view.View
 import androidx.core.graphics.drawable.DrawableCompat
+import androidx.core.view.isVisible
 import com.mikepenz.fastadapter.FastAdapter
 import com.mikepenz.fastadapter.items.AbstractItem
 import eu.kanade.tachiyomi.R
@@ -11,6 +12,8 @@ import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.databinding.ReaderChapterItemBinding
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil
+import eu.kanade.tachiyomi.ui.manga.chapter.ChapterPresentation
+import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil.Companion.preferredChapterName
 import uy.kohesive.injekt.injectLazy
 
@@ -43,26 +46,31 @@ class ReaderChapterItem(
         ) {
             val manga = item.manga
 
-            val chapterColor = ChapterUtil.chapterColor(itemView.context, item.chapter)
 
             binding.chapterTitle.text =
                 item.preferredChapterName(itemView.context, manga, item.preferences)
 
-            val statuses = mutableListOf<String>()
+            val statuses = ChapterPresentation.labels(
+                read = item.read,
+                started = item.last_page_read > 0,
+                bookmarked = item.bookmark,
+                current = item.isCurrent,
+            ).map { itemView.context.getString(it.stringRes) }.toMutableList()
+            if (!item.read && item.last_page_read > 0) {
+                statuses.add(itemView.context.getString(R.string.page_, item.last_page_read + 1))
+            }
             ChapterUtil.relativeDate(item)?.let { statuses.add(it) }
             item.scanlator?.takeIf { it.isNotBlank() }?.let { statuses.add(item.scanlator ?: "") }
 
             if (item.isCurrent) {
-                binding.chapterTitle.setTypeface(null, Typeface.BOLD_ITALIC)
-                binding.chapterSubtitle.setTypeface(null, Typeface.BOLD_ITALIC)
+                binding.chapterTitle.setTypeface(null, Typeface.BOLD)
             } else {
                 binding.chapterTitle.setTypeface(null, Typeface.NORMAL)
-                binding.chapterSubtitle.setTypeface(null, Typeface.NORMAL)
             }
 
-            // match color of the chapter title
-            binding.chapterTitle.setTextColor(chapterColor)
-            binding.chapterSubtitle.setTextColor(chapterColor)
+            binding.currentMarker.isVisible = item.isCurrent
+            binding.chapterTitle.setTextColor(itemView.context.getResourceColor(R.attr.colorOnSurface))
+            binding.chapterSubtitle.setTextColor(itemView.context.getResourceColor(R.attr.colorOnSurfaceVariant))
 
             binding.bookmarkImage.setImageResource(
                 if (item.bookmark) {
@@ -72,9 +80,11 @@ class ReaderChapterItem(
                 },
             )
 
-            val drawableColor = ChapterUtil.bookmarkColor(itemView.context, item)
-
+            val drawableColor = itemView.context.getResourceColor(if (item.bookmark) R.attr.colorPrimary else R.attr.colorOnSurfaceVariant)
             DrawableCompat.setTint(binding.bookmarkImage.drawable, drawableColor)
+            binding.bookmarkButton.contentDescription = itemView.context.getString(
+                if (item.bookmark) R.string.paper_ink_remove_bookmark else R.string.paper_ink_add_bookmark,
+            )
 
             binding.chapterSubtitle.text = statuses.joinToString(" • ")
         }
@@ -82,6 +92,10 @@ class ReaderChapterItem(
         override fun unbindView(item: ReaderChapterItem) {
             binding.chapterTitle.text = null
             binding.chapterSubtitle.text = null
+            binding.currentMarker.isVisible = false
+            binding.bookmarkButton.contentDescription = null
+            binding.bookmarkImage.isVisible = true
+            binding.progress.isVisible = false
         }
     }
 }

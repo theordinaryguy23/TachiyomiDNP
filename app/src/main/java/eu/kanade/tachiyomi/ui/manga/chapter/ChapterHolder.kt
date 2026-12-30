@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.manga.chapter
 
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
 import android.view.View
@@ -18,7 +19,6 @@ import eu.kanade.tachiyomi.ui.manga.MangaDetailsAdapter
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil
 import eu.kanade.tachiyomi.util.chapter.ChapterUtil.Companion.preferredChapterName
 import eu.kanade.tachiyomi.util.isLocal
-import eu.kanade.tachiyomi.util.system.cardColor
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.view.makeContainerShape
@@ -32,7 +32,7 @@ class ChapterHolder(
     private var localSource = false
 
     init {
-        binding.chapterCard.setCardBackgroundColor(itemView.context.cardColor)
+        binding.chapterCard.setCardBackgroundColor(itemView.context.getResourceColor(R.attr.colorSurface))
         binding.downloadButton.downloadButton.setOnLongClickListener {
             adapter.delegate.startDownloadRange(flexibleAdapterPosition)
             true
@@ -56,8 +56,20 @@ class ChapterHolder(
         localSource = manga.isLocal()
 
         ChapterUtil.setTextViewForChapter(binding.chapterTitle, item, hideStatus = isLocked)
+        // Read/unread is conveyed by text, not low-contrast disabled coloring.
+        binding.chapterTitle.setTextColor(itemView.context.getResourceColor(R.attr.colorOnSurface))
+        if (isLocked) {
+            binding.chapterTitle.setCompoundDrawablesRelative(null, null, null, null)
+            binding.chapterTitle.translationX = 0f
+        }
 
-        val statuses = mutableListOf<String>()
+        val statuses = ChapterPresentation.labels(
+            read = chapter.read,
+            started = chapter.last_page_read > 0,
+            bookmarked = chapter.bookmark,
+            downloaded = item.status == Download.State.DOWNLOADED,
+            locked = isLocked,
+        ).map { itemView.context.getString(it.stringRes) }.toMutableList()
 
         ChapterUtil.relativeDate(chapter)?.let { statuses.add(it) }
 
@@ -93,12 +105,7 @@ class ChapterHolder(
             )
         }
         // this will color the scanlator the same bookmarks
-        ChapterUtil.setTextViewForChapter(
-            binding.chapterScanlator,
-            item,
-            showBookmark = false,
-            hideStatus = isLocked,
-        )
+        binding.chapterScanlator.setTextColor(itemView.context.getResourceColor(R.attr.colorOnSurfaceVariant))
         binding.chapterScanlator.text = statuses.joinToString(" • ")
 
         val status =
@@ -110,7 +117,7 @@ class ChapterHolder(
         notifyStatus(status, item.isLocked, item.progress)
         resetFrontView()
         if (flexibleAdapterPosition == 1) {
-            if (!adapter.hasShownSwipeTut.get()) showSlideAnimation()
+            if (!adapter.hasShownSwipeTut.get() && ValueAnimator.areAnimatorsEnabled()) showSlideAnimation()
         }
     }
 
@@ -168,13 +175,8 @@ class ChapterHolder(
         adapter.delegate.accentColor()?.let {
             binding.startView.setCardBackgroundColor(it)
 
-            val color = binding.chapterCard.context.cardColor
-            val bgArray = FloatArray(3)
-            val accentArray = FloatArray(3)
-            ColorUtils.colorToHSL(color, bgArray)
-            ColorUtils.colorToHSL(it, accentArray)
-            bgArray[0] = accentArray[0]
-            binding.chapterCard.setCardBackgroundColor(ColorUtils.HSLToColor(bgArray))
+            val surface = context.getResourceColor(R.attr.colorSurface)
+            binding.chapterCard.setCardBackgroundColor(ColorUtils.blendARGB(surface, it, 0.04f))
 
             binding.bookmark.imageTintList =
                 ColorStateList.valueOf(

@@ -56,11 +56,14 @@
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
             app:navigationContentDescription="@string/close"
-            android:layout_height="?attr/actionBarSize"
+            android:layout_height="wrap_content"
+            android:minHeight="56dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
             tools:title="Chapter 3"
             tools:subtitle="Chapter name"
-            app:titleTextColor="?actionBarTintColor"
-            app:subtitleTextColor="@color/action_bar_tint_alpha"
+            app:titleTextColor="?attr/colorOnSurface"
+            app:subtitleTextColor="?attr/colorOnSurfaceVariant"
             android:background="@drawable/reader_toolbar_ripple" />
     </FrameLayout>
 
