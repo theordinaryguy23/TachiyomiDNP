@@ -1,0 +1,105 @@
+name: Legacy 1.9.x signed upgrade compatibility
+on:
+  push:
+    branches: [ops/v200-legacy-upgrades]
+    paths: [qa/legacy-upgrade-input.json]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  immutable-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate fixed signed artifact and extract exact x86_64 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          artifact_id=$(jq -er '.artifact_id|tonumber' qa/legacy-upgrade-input.json)
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id" > "$RUNNER_TEMP/artifact.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > "$RUNNER_TEMP/artifact.zip"
+          python3 scripts/legacy-upgrade-candidate.py qa/legacy-upgrade-input.json "$RUNNER_TEMP/artifact.json" "$RUNNER_TEMP/artifact.zip" "$RUNNER_TEMP/legacy-candidate"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: legacy-fixed-signed-x86
+          path: ${{ runner.temp }}/legacy-candidate/
+          if-no-files-found: error
+  upgrades:
+    needs: immutable-candidate
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        include:
+          - version: '1.9.0'
+            repo: explicit
+            native_repo: true
+          - version: '1.9.1'
+            repo: explicit
+            native_repo: false
+          - version: '1.9.2'
+            repo: explicit
+            native_repo: false
+          - version: '1.9.3'
+            repo: explicit
+            native_repo: false
+          - version: '1.9.4'
+            repo: explicit
+            native_repo: false
+          - version: '1.9.5'
+            repo: explicit
+            native_repo: false
+          - version: '1.9.6'
+            repo: explicit
+            native_repo: false
+          - version: '1.9.7'
+            repo: explicit
+            native_repo: false
+          - version: '1.9.8'
+            repo: explicit
+            native_repo: false
+          - version: '1.9.9'
+            repo: explicit
+            native_repo: true
+          - version: '1.9.0'
+            repo: implicit
+            native_repo: true
+          - version: '1.9.9'
+            repo: implicit
+            native_repo: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: legacy-fixed-signed-x86
+          path: ${{ runner.temp }}/legacy-candidate
+      - name: Verify official baseline and run isolated signed migration
+        env:
+          LEGACY_VERSION: ${{ matrix.version }}
+          REPO_MODE: ${{ matrix.repo }}
+          NATIVE_REPO: ${{ matrix.native_repo }}
+        run: |
+          set -euo pipefail
+          sudo chmod a+rw /dev/kvm
+          bash scripts/legacy-signed-upgrade.sh "$LEGACY_VERSION" "$REPO_MODE" "$NATIVE_REPO" "$RUNNER_TEMP/legacy-candidate/candidate.apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: legacy-${{ matrix.version }}-${{ matrix.repo }}-evidence
+          path: |
+            ${{ runner.temp }}/legacy-upgrade/*.log
+            ${{ runner.temp }}/legacy-upgrade/*.json
+            ${{ runner.temp }}/legacy-upgrade/repo-ui/
+          if-no-files-found: warn

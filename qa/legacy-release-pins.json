@@ -1,0 +1,52 @@
+{
+  "1.9.0": {
+    "sha256": "711ee111491624cd1d7225e4441079996d99f41003eeb0167647bd1078129bc9",
+    "versionCode": 126,
+    "url": "https://github.com/theordinaryguy23/TachiyomiDNP/releases/download/v1.9.0/TachiyomiDNP-1.9.0-release-x86_64.apk"
+  },
+  "1.9.1": {
+    "sha256": "bfc2f95f83160e52a76f6c4ebf43eda6fdca7127f752db09046dd8f00143135d",
+    "versionCode": 120,
+    "url": "https://github.com/theordinaryguy23/TachiyomiDNP/releases/download/v1.9.1/TachiyomiDNP-1.9.1-release-x86_64.apk"
+  },
+  "1.9.2": {
+    "sha256": "946c622a747e456d31584de819be7a678374fe104e555058ac0dc23373fba41e",
+    "versionCode": 121,
+    "url": "https://github.com/theordinaryguy23/TachiyomiDNP/releases/download/v1.9.2/TachiyomiDNP-1.9.2-release-x86_64.apk"
+  },
+  "1.9.3": {
+    "sha256": "0a1a4d1962b94b9ed5b694baa5fedd7539a6e51106af4e7823e92e1fab809cd6",
+    "versionCode": 122,
+    "url": "https://github.com/theordinaryguy23/TachiyomiDNP/releases/download/v1.9.3/TachiyomiDNP-1.9.3-release-x86_64.apk"
+  },
+  "1.9.4": {
+    "sha256": "f23130b3d848ff25e90158cfbf382c04fd6d11d597749b40383ec18846e8fe50",
+    "versionCode": 123,
+    "url": "https://github.com/theordinaryguy23/TachiyomiDNP/releases/download/v1.9.4/TachiyomiDNP-1.9.4-release-x86_64.apk"
+  },
+  "1.9.5": {
+    "sha256": "35eeef4c710bc77f99ad5b7ac819d00057d2c8401341554aef78a829fda7030b",
+    "versionCode": 124,
+    "url": "https://github.com/theordinaryguy23/TachiyomiDNP/releases/download/v1.9.5/TachiyomiDNP-1.9.5-release-x86_64.apk"
+  },
+  "1.9.6": {
+    "sha256": "075c70e3c90c98ce0605588624f4f73573e52256c7e550cdba372b11164904a5",
+    "versionCode": 125,
+    "url": "https://github.com/theordinaryguy23/TachiyomiDNP/releases/download/v1.9.6/TachiyomiDNP-1.9.6-release-x86_64.apk"
+  },
+  "1.9.7": {
+    "sha256": "d54d7f35cd17246f4818cdf82c7a88442a840fdfef6eb4b99011cedc1e401915",
+    "versionCode": 126,
+    "url": "https://github.com/theordinaryguy23/TachiyomiDNP/releases/download/v1.9.7/TachiyomiDNP-1.9.7-release-x86_64.apk"
+  },
+  "1.9.8": {
+    "sha256": "01c756feaca93f5d2fc74237586e164313907cc42346f40c8f5ad96a53800126",
+    "versionCode": 127,
+    "url": "https://github.com/theordinaryguy23/TachiyomiDNP/releases/download/v1.9.8/TachiyomiDNP-1.9.8-release-x86_64.apk"
+  },
+  "1.9.9": {
+    "sha256": "7178f7fc855bb2feec177702a02606cbf9d510abae1d875fa04def436a152fc5",
+    "versionCode": 128,
+    "url": "https://github.com/theordinaryguy23/TachiyomiDNP/releases/download/v1.9.9/TachiyomiDNP-1.9.9-release-x86_64.apk"
+  }
+}
