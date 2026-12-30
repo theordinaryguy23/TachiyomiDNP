@@ -50,6 +50,13 @@ class VisualTest(unittest.TestCase):
         self.assertEqual(len(native.real_grid_title(root)),1)
         self.assertTrue(native.real_grid_title(root)[0].get("resource-id").endswith("/title"))
 
+    def test_baseline_error_requires_exact_observed_screen(self):
+        r=ET.fromstring('<hierarchy><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/manga_frame_layout" bounds="[0,0][96,96]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/toolbar_title" text="A Paper Garden" bounds="[0,0][96,96]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/snackbar_text" text="Not used" bounds="[0,0][96,96]"/></hierarchy>')
+        self.assertTrue(native.baseline_local_error(r))
+        self.assertFalse(native.detail_header(r))
+        r.find("node[@text='Not used']").set("text","Unexpected error")
+        self.assertFalse(native.baseline_local_error(r))
+
     def test_actual_card_requires_clickable_manga_parent(self):
         r=ET.fromstring('<hierarchy><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/resume_title" text="A Paper Garden" bounds="[0,0][90,30]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/manga_layout" clickable="true" bounds="[1,30][90,60]"><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/title" text="A Paper Garden" bounds="[1,30][90,60]"/></node></hierarchy>')
         self.assertTrue(native.actual_manga_card(r).get("resource-id").endswith("/manga_layout"))

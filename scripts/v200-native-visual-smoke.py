@@ -414,6 +414,17 @@ def actual_manga_card(root, title=TITLE):
     return None
 
 
+def detail_header(root):
+    return nodes(root,resources=("manga_header_layout",)) and nodes(root,resources=("title",),texts=(TITLE,))
+
+
+def baseline_local_error(root):
+    return (nodes(root,resources=("manga_frame_layout",))
+            and nodes(root,resources=("toolbar_title",),texts=(TITLE,))
+            and nodes(root,resources=("snackbar_text",),texts=("Not used",))
+            and not detail_header(root))
+
+
 def open_fixture_detail(output, width, height):
     # Do not navigate from a pre-scroll accessibility snapshot. The real
     # baseline evidence showed an offscreen fixture title after the perf loop.
@@ -446,6 +457,21 @@ def open_fixture_detail(output, width, height):
     return await_ui(detail,"detail",output,timeout=10)
 
 
+def baseline_read_from_library(output, width, height):
+    # 1.9.9's actual LocalSource composite error was observed and captured
+    # on this detail screen. Its real card Start Reading action avoids that
+    # detail path and lets the comparator still show genuine reader pages.
+    adb("shell","input","keyevent","4")
+    r=await_ui(lambda t: actual_manga_card(t) is not None,"baseline-library-reader-entry",output)
+    card=actual_manga_card(r)
+    buttons=nodes(card,resources=("play_layout","play_button"))
+    action=next((n for n in buttons if n.get("clickable")=="true"),None)
+    if action is None:
+        raise AssertionError("Baseline fixture card Start Reading action absent")
+    tap(action)
+    return loaded_reader_page(output,"baseline-grid-reader",require_resume=False)
+
+
 def run_case(output, phase, label, width, height, density, font, night, full):
     output.mkdir(parents=True,exist_ok=True)
     prepare_viewport(phase,width,height,density,font,night)
@@ -460,20 +486,29 @@ def run_case(output, phase, label, width, height, density, font, night, full):
         r=candidate_library_journey(output,width,height,density,report)
     r=open_fixture_detail(output,width,height)
     report["detail_navigation"]="fresh clickable library manga card"
+    # Only the baseline may show the already-observed LocalSource error.
+    # An empty/loading header or any other error is not evidence of success.
+    r=await_ui(lambda t: detail_header(t) or (phase=="baseline" and baseline_local_error(t)),
+               "detail-content",output)
+    baseline_error=phase=="baseline" and bool(baseline_local_error(r))
+    report["detail_content_status"]="baseline-local-source-error: Not used" if baseline_error else "loaded"
     capture(output,"manga-detail",r,width,height,density,report)
     if full:
-        # Resume/Start is a real user entry point, not a fake render.
-        for attempt in range(5):
-            buttons = nodes(r,resources=("start_reading_button",),texts=())
-            if not buttons:
-                buttons = nodes(r,texts=("Resume","Continue reading","Start reading","Read"))
-            if buttons:
-                tap(buttons[0]); break
-            adb("shell","input","swipe",str(width//2),str(int(height*.77)),str(int(height*.35)),"350")
-            r=ui()
+        if baseline_error:
+            report["reader_entry"]="baseline real grid Start Reading (detail unavailable)"
+            r=baseline_read_from_library(output,width,height)
         else:
-            raise AssertionError("Real Start/Resume action not visible")
-        r=loaded_reader_page(output,"detail-reader",require_resume=(phase=="candidate"))
+            report["reader_entry"]="real manga detail Start/Resume"
+            # Candidate must actually use its detail CTA, not a grid shortcut.
+            for attempt in range(5):
+                buttons=[n for n in nodes(r,resources=("start_reading_button",)) if n.get("clickable")=="true"]
+                if buttons:
+                    tap(buttons[0]); break
+                adb("shell","input","swipe",str(width//2),str(int(height*.77)),str(width//2),str(int(height*.35)),"350")
+                r=ui()
+            else:
+                raise AssertionError("Real detail Start/Resume action not visible")
+            r=loaded_reader_page(output,"detail-reader",require_resume=(phase=="candidate"))
         capture(output,"reader-canvas",r,width,height,density,report,read_marker=True)
         actual = marker_counts((output/"reader-canvas.png").read_bytes())
         report["resume_fixture_expected_rgb"] = EXPECTED_RESUME_MARKER
@@ -489,8 +524,11 @@ def run_case(output, phase, label, width, height, density, font, night, full):
         r=await_ui(lambda root: nodes(root,resources=("page_seekbar","left_chapter","right_chapter")), "reader-controls",output)
         capture(output,"reader-controls",r,width,height,density,report,read_marker=True)
         adb("shell","input","keyevent","4")
-        await_ui(lambda root: nodes(root,texts=(TITLE,)) and nodes(root,resources=("manga_frame_layout","manga_cover","manga_header_layout")),
-                 "reader-back-to-details",output)
+        if baseline_error:
+            await_ui(lambda root: nodes(root,resources=("library_layout","library_grid_recycler")),
+                     "baseline-reader-back-to-library",output)
+        else:
+            await_ui(detail_header,"reader-back-to-details",output)
     launch_library()
     r=await_ui(lambda root: nodes(root,resources=("library_layout","library_grid_recycler","manga_layout")), "return-library",output)
     if full:
