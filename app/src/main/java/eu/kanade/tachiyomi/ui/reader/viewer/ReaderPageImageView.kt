@@ -3,8 +3,6 @@ package eu.kanade.tachiyomi.ui.reader.viewer
 import android.content.Context
 import android.graphics.PointF
 import android.graphics.drawable.Animatable
-import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.Drawable
 import android.util.AttributeSet
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -52,7 +50,6 @@ open class ReaderPageImageView
     ) : FrameLayout(context, attrs, defStyleAttrs, defStyleRes) {
         protected var pageView: View? = null
 
-        private var config: Config? = null
         private var animatedRequest: Disposable? = null
 
         var onImageLoaded: (() -> Unit)? = null
@@ -83,31 +80,15 @@ open class ReaderPageImageView
         }
 
         fun setImage(
-            drawable: Drawable,
-            config: Config,
-        ) {
-            this.config = config
-            if (drawable is Animatable) {
-                prepareAnimatedImageView()
-                setAnimatedImage(drawable, config)
-            } else {
-                prepareNonAnimatedImageView()
-                setNonAnimatedImage(drawable, config)
-            }
-        }
-
-        fun setImage(
             inputStream: InputStream,
             config: Config,
         ) {
-            this.config = config
             prepareNonAnimatedImageView()
             setNonAnimatedImage(inputStream, config)
         }
 
         /** Animated encoded data is prepared off Main by the holder. */
         fun setAnimatedImageData(bytes: ByteArray, config: Config) {
-            this.config = config
             prepareAnimatedImageView()
             setAnimatedImage(ByteBuffer.wrap(bytes), config)
         }
@@ -197,7 +178,7 @@ open class ReaderPageImageView
         }
 
         private fun setNonAnimatedImage(
-            image: Any,
+            image: InputStream,
             config: Config,
         ) = (pageView as? SubsamplingScaleImageView)?.apply {
             setDoubleTapZoomDuration(config.zoomDuration.getSystemScaledDuration())
@@ -248,14 +229,7 @@ open class ReaderPageImageView
                 },
             )
 
-            when (image) {
-                is Drawable -> {
-                    val bitmap = (image as BitmapDrawable).bitmap
-                    setImage(ImageSource.bitmap(bitmap))
-                }
-                is InputStream -> setImage(ImageSource.inputStream(image))
-                else -> throw IllegalArgumentException("Not implemented for class ${image::class.simpleName}")
-            }
+            setImage(ImageSource.inputStream(image))
             isVisible = true
         }
 
@@ -301,23 +275,17 @@ open class ReaderPageImageView
         }
 
         private fun setAnimatedImage(
-            image: Any,
+            image: ByteBuffer,
             config: Config,
         ) = (pageView as? AppCompatImageView)?.apply {
             if (this is PhotoView) {
                 setZoomTransitionDuration(config.zoomDuration.getSystemScaledDuration())
             }
 
-            val data =
-                when (image) {
-                    is Drawable -> image
-                    is ByteBuffer -> image
-                    else -> throw IllegalArgumentException("Not implemented for class ${image::class.simpleName}")
-                }
             val request =
                 ImageRequest
                     .Builder(context)
-                    .data(data)
+                    .data(image)
                     .memoryCachePolicy(CachePolicy.DISABLED)
                     .diskCachePolicy(CachePolicy.DISABLED)
                     .target(

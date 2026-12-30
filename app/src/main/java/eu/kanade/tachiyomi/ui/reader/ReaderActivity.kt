@@ -1799,9 +1799,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      * Called from the viewer when the given [chapter] should be preloaded. It should be called when
      * the viewer is reaching the beginning or end of a chapter or the transition page is active.
      */
-    fun requestPreloadChapter(chapter: ReaderChapter) {
+    fun requestPreloadChapter(chapter: ReaderChapter, explicitRetry: Boolean = false) {
         lifecycleScope.launch {
-            viewModel.preloadChapter(chapter)
+            viewModel.preloadChapter(chapter, explicitRetry)
         }
     }
 
