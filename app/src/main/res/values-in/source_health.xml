@@ -16,6 +16,7 @@
     <string name="source_health_blocked">Permintaan diblokir situs</string>
     <string name="source_health_connection">Koneksi gagal</string>
     <string name="source_health_unavailable">Situs sementara tidak tersedia</string>
+    <string name="source_health_extension_incompatible">Ekstensi gagal dimulai. Perbarui ekstensi atau mulai ulang aplikasi.</string>
     <string name="source_health_unknown">Permintaan katalog gagal</string>
     <string name="source_health_checking">Memeriksa katalog…</string>
     <string name="source_health_check_now">Periksa katalog</string>

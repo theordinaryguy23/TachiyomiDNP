@@ -82,6 +82,7 @@ class GlobalSearchHolder(
                     SourceSearchFailure.BLOCKED -> R.string.source_search_blocked
                     SourceSearchFailure.CONNECTION -> R.string.source_search_connection
                     SourceSearchFailure.UNAVAILABLE -> R.string.source_search_unavailable
+                    SourceSearchFailure.EXTENSION_INCOMPATIBLE -> R.string.source_health_extension_incompatible
                     else -> R.string.source_search_failed
                 }
                 binding.noResults.setText(message)

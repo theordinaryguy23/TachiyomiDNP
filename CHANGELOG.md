@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.0.1
+
+### Extension compatibility hotfix
+- Register the host Protocol Buffers codec under its public extension API type so extensions that request `ProtoBuf` through Injekt can initialize (reported with Manga UP!).
+- Isolate catalogue initializer and linkage errors in Source Health, Browse and global search, including incognito mode. Report extension compatibility errors without exposing private exception text, retrying automatically, or crashing the app. Cancellation and fatal VM errors remain distinct.
+- Add offline Android instrumentation and unit coverage for the real app registry, first-page Source Health request, broken initialization, repeated linkage failures and recovery with a healthy source. No database, extension trust or repository migration changes.
+
 ## v2.0.0
 
 ### Paper & Ink — a new reading experience

@@ -23,16 +23,17 @@ class AndroidCatalogueSourceAdapter(
         get() = source.name
 
     override suspend fun search(query: String): List<Manga> {
-        val filters = try {
-            source.getFilterList()
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            FilterList()
-        }
-
         return try {
             SourceHealthSession.observe(source.id, healthEnabled) {
+                // Filter-list initialization is extension code as well. Keep the existing
+                // ordinary-exception fallback, but isolate linkage errors at the same boundary.
+                val filters = try {
+                    source.getFilterList()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    FilterList()
+                }
                 source.getSearchManga(1, query, filters)
             }.mangas
                 .take(10)
