@@ -107,12 +107,34 @@ def foreground():
                     re.search(r"(topResumedActivity|mResumedActivity|ResumedActivity)", line))
 
 
+def notification_deny_control(root):
+    # Only the standard exact notification prompt observed on a disposable
+    # API 35 CI emulator. Never auto-grant or click arbitrary OS dialogs.
+    package="com.google.android.permissioncontroller"
+    prompt=any(n.get("package")==package
+               and n.get("resource-id","").endswith(":id/permission_message")
+               and n.get("text")=="Allow TachiyomiDNP to send you notifications?"
+               for n in root.iter("node"))
+    if prompt:
+        return next((n for n in root.iter("node")
+                     if n.get("package")==package
+                     and n.get("resource-id","").endswith(":id/permission_deny_button")
+                     and n.get("clickable")=="true"),None)
+    return None
+
+
 def await_ui(predicate, label, output, timeout=40):
     deadline = time.monotonic() + timeout
     last = None
     while time.monotonic() < deadline:
         try:
             last = ui()
+            decline=notification_deny_control(last)
+            if decline is not None:
+                ET.ElementTree(last).write(output/(label+"-notification-denied.xml"),encoding="utf-8")
+                tap(decline)
+                time.sleep(.5)
+                continue
             if predicate(last):
                 return last
         except (ET.ParseError, subprocess.SubprocessError):
