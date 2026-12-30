@@ -3,10 +3,10 @@
 ## v2.0.0
 
 ### Paper & Ink — a new reading experience
-- Cover-first Library with an optional reading-resume section based on real unfinished favorites and persisted reading history, and transient smart shelf filters for reading, unread, downloaded and completed content. Existing categories, compact/list modes, and global search are retained.
+- Cover-first Library with a contextual reading-resume section based on real unfinished favorites and persisted reading history, and transient smart shelf filters for reading, unread, downloaded and completed content. Existing categories, compact/list modes, and global search are retained.
 - Redesigned manga details offer a clearer cover/title hierarchy, resume/start actions, synopsis, and chapter status. Reader controls and chapter navigation have improved touch targets, page indicators, settings access and reduced-motion behavior. The original image decoding, reading modes, progress and bookmarks are preserved.
 - Recents evolves into Activity: clearer Updates, History and Download Queue; Browse adds local source filtering and explicit access to Extensions and Source Health. Progress, errors, retries and empty states are more informative.
-- Paper Light and Ink Dark themes introduce editorial surfaces, consistent semantic color roles and typography. Existing selected themes, AMOLED and dynamic color remain available. Settings and adaptive navigation improve clarity without replacing destination identifiers.
+- Paper Light and Ink Dark themes introduce crisp near-white and graphite surfaces, cobalt accents, deliberate native typography, and content-led hierarchy. Existing selected themes, AMOLED and dynamic color remain available. Settings and adaptive navigation improve clarity without replacing destination identifiers.
 - EN/ID labels, touch targets, contrast and semantic accessibility improvements. No database migration, source/extension security changes, desktop port, or Koma changes.
 
 ### Quality assurance
