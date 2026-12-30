@@ -75,7 +75,7 @@ def compare(root):
     (root/"compare.html").write_text("""<!doctype html><meta charset="utf-8">
 <title>TachiyomiDNP native Android screenshot review</title>
 <style>body{font:15px system-ui;margin:24px;background:#f7f5f0;color:#202124}section{display:flex;gap:24px;align-items:flex-start}figure{margin:0;width:min(48%,700px)}img{width:100%;height:auto;border:1px solid #b2b8c2}figcaption{margin:8px 0}h3{text-transform:capitalize}</style>
-<h1>Native baseline / candidate screenshot pairs</h1><p>Android 35 CI emulator. Same synthetic data, viewport and theme mode; images unedited. When v1.9.9's known LocalSource detail error is reproduced, the baseline reader uses its real Library Start Reading action instead. The candidate must load details and its actual CTA. PAPER_INK compared with previous DEFAULT theme. No claim of real-phone speed or comprehensive accessibility certification.</p>
+<h1>Native baseline / candidate screenshot pairs</h1><p>Android 35 CI emulator. Same synthetic data, viewport and theme mode; images unedited. When v1.9.9's known LocalSource detail error is reproduced, the baseline reader uses an actual Library Start Reading action or, when that action does not open the reader, an actual History row. The candidate must load details and its actual CTA. PAPER_INK compared with previous DEFAULT theme. No claim of real-phone speed or comprehensive accessibility certification.</p>
 <p>See comparison.json for exact dimensions, hashes, semantic review and raw same-run performance checks.</p>"""
     + "".join(sections),encoding="utf-8")
     print("PASS:", len(summary["pairs"]), "matched native screenshot pairs")
