@@ -2,9 +2,18 @@ package eu.kanade.tachiyomi.ui.manga.chapter
 
 import eu.kanade.tachiyomi.ui.manga.chapter.ChapterPresentation.Label
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChapterPresentationTest {
+    @Test fun readingMarkerDoesNotExposeLockedStateAndResetsRecycledRows() {
+        assertFalse(ChapterPresentation.showReadingMarker(true, true, true))
+        assertFalse(ChapterPresentation.showReadingMarker(false, false, false))
+        assertTrue(ChapterPresentation.showReadingMarker(false, true, false))
+        assertTrue(ChapterPresentation.showReadingMarker(true, false, false))
+    }
+
     @Test fun lockedMangaNeverLeaksAnyUserState() {
         assertEquals(
             emptyList<Label>(),

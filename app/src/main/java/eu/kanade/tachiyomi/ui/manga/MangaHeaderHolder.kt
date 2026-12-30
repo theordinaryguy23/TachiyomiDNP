@@ -58,6 +58,7 @@ class MangaHeaderHolder(
         }
 
     private var showReadingButton = true
+    private var showDownloadButton = false
     private var showMoreButton = true
     var hadSelection = false
     private var canCollapse = true
@@ -75,6 +76,21 @@ class MangaHeaderHolder(
             startReadingButton.transitionName = "details start reading transition"
             chapterLayout.setOnClickListener { adapter.delegate.showChapterFilter() }
             startReadingButton.setOnClickListener { adapter.delegate.readNextChapter(it) }
+            headerDownloadButton.setOnClickListener { anchor ->
+                (adapter.delegate as MangaDetailsController).showHeaderDownloadMenu(anchor)
+            }
+            // Keep a readable text column on compact devices and at the user's system font scale.
+            val width = root.resources.configuration.screenWidthDp
+            title.textSize = if (width < 360) 22f else 28f
+            if (width >= 420) {
+                headerDownloadButton.setText(R.string.download)
+                headerDownloadButton.iconPadding = (8 * root.resources.displayMetrics.density).toInt()
+                val horizontalPadding = (12 * root.resources.displayMetrics.density).toInt()
+                headerDownloadButton.setPaddingRelative(horizontalPadding, 0, horizontalPadding, 0)
+                headerDownloadButton.updateLayoutParams<ConstraintLayout.LayoutParams> {
+                    this.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                }
+            }
             topView.updateLayoutParams<ConstraintLayout.LayoutParams> {
                 height = adapter.delegate.topCoverHeight()
             }
@@ -414,6 +430,9 @@ class MangaHeaderHolder(
                 }
         }
 
+        showDownloadButton = !item.isLocked && !manga.isLocal() && presenter.chapters.isNotEmpty() && !adapter.hasFilter()
+        binding.headerDownloadButton.isVisible = showDownloadButton
+
         val count = presenter.chapters.size
         binding.chaptersTitle.text = itemView.resources.getQuantityString(R.plurals.chapters_plural, count, count)
 
@@ -703,6 +722,7 @@ class MangaHeaderHolder(
         if (!canCollapse) return
         binding.subItemGroup.isVisible = false
         binding.startReadingButton.isVisible = false
+        binding.headerDownloadButton.isVisible = false
         if (binding.moreButton.isVisible || binding.moreButton.isInvisible) {
             binding.moreButtonGroup.isVisible = false
         } else {
@@ -740,6 +760,7 @@ class MangaHeaderHolder(
             }
         }
         binding.startReadingButton.isVisible = showReadingButton
+        binding.headerDownloadButton.isVisible = showDownloadButton
     }
 
     override fun onLongClick(view: View?): Boolean {

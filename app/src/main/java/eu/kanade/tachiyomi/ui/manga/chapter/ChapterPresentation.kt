@@ -16,6 +16,9 @@ internal object ChapterPresentation {
         DOWNLOADED(R.string.downloaded),
     }
 
+    fun showReadingMarker(selected: Boolean, readingInProgress: Boolean, locked: Boolean): Boolean =
+        !locked && (selected || readingInProgress)
+
     fun labels(
         read: Boolean,
         started: Boolean,

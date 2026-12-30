@@ -16,4 +16,15 @@
         android:id="@+id/action_reader_settings"
         android:title="@string/reader_settings"
         app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_reader_immersive"
+        android:title="@string/paper_ink_immersive_mode"
+        android:checkable="true"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_reader_hide_controls"
+        android:title="@string/paper_ink_hide_controls"
+        app:showAsAction="never" />
 </menu>

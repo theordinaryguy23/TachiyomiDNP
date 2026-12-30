@@ -30,6 +30,7 @@ class ChapterHolder(
 ) : BaseChapterHolder(view, adapter) {
     private val binding = ChaptersItemBinding.bind(view)
     private var localSource = false
+    private var readingInProgress = false
 
     init {
         binding.chapterCard.setCardBackgroundColor(itemView.context.getResourceColor(R.attr.colorSurface))
@@ -48,6 +49,7 @@ class ChapterHolder(
     ) {
         val chapter = item.chapter
         val isLocked = item.isLocked
+        readingInProgress = !isLocked && !chapter.read && chapter.last_page_read > 0
         itemView.transitionName = "details chapter ${chapter.id ?: 0L} transition"
         binding.chapterTitle.text =
             chapter.preferredChapterName(itemView.context, manga, adapter.preferences)
@@ -172,11 +174,16 @@ class ChapterHolder(
         progress: Int,
         animated: Boolean = false,
     ) = with(binding.downloadButton.downloadButton) {
+        val selected = status == Download.State.CHECKED
+        val surface = context.getResourceColor(R.attr.colorSurface)
+        val primary = context.getResourceColor(R.attr.colorPrimary)
+        binding.chapterStateMarker.isVisible = ChapterPresentation.showReadingMarker(selected, readingInProgress, locked)
+        binding.chapterCard.setCardBackgroundColor(
+            if (selected && !locked) ColorUtils.blendARGB(surface, primary, 0.10f) else surface,
+        )
         adapter.delegate.accentColor()?.let {
             binding.startView.setCardBackgroundColor(it)
 
-            val surface = context.getResourceColor(R.attr.colorSurface)
-            binding.chapterCard.setCardBackgroundColor(ColorUtils.blendARGB(surface, it, 0.04f))
 
             binding.bookmark.imageTintList =
                 ColorStateList.valueOf(

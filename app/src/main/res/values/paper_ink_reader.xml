@@ -10,4 +10,6 @@
     <string name="paper_ink_current_page">Current page %1$s</string>
     <string name="paper_ink_total_pages">Total pages %1$s</string>
     <string name="paper_ink_chapter_panel">Show or hide chapter list</string>
+    <string name="paper_ink_immersive_mode">Immersive reading</string>
+    <string name="paper_ink_hide_controls">Hide reader controls</string>
 </resources>
