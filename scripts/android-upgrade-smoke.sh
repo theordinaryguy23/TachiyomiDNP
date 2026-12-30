@@ -95,9 +95,9 @@ launch() {
 }
 
 install "$baseline"
-# Both the pinned debug comparator and the immutable signed production
-# baseline are version 1.9.9 (code 128).
-verify_version 128
+# The debug/visual comparator remains 1.9.9 for continuity. Signed upgrades
+# start from the latest published 2.0.0 (code 129), never an older substitute.
+if [[ "$mode" == release ]]; then verify_version 129; else verify_version 128; fi
 launch baseline
 adb shell am force-stop "$package"
 if [[ "$mode" == debug || "$mode" == visual ]]; then
@@ -189,6 +189,9 @@ if [[ "$mode" == debug ]]; then
     grep -q Success "$logs/instrumentation-install.log"
     adb shell am instrument -w -e class eu.kanade.tachiyomi.data.preference.ExtensionRepoDefaultsTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$logs/repo-instrumentation.log"
     grep -F 'OK (1 test)' "$logs/repo-instrumentation.log"
+    adb shell am instrument -w -e class eu.kanade.tachiyomi.network.ExtensionCompatibilitySmokeTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$logs/extension-compatibility-instrumentation.log"
+    grep -F 'OK (3 tests)' "$logs/extension-compatibility-instrumentation.log"
+    if grep -Eq 'FAILURES|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED' "$logs/extension-compatibility-instrumentation.log"; then exit 1; fi
     adb shell am force-stop "$package"
     adb shell -T "run-as $package sh -c 'umask 077; mkdir -p cache/app_updates; cat > cache/app_updates/update-ci-fixture.apk'" <"$next_apk"
     expected_next="$(sha256sum "$next_apk" | cut -d' ' -f1)"

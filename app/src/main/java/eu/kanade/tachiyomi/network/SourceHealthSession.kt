@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.network
 
+import eu.kanade.tachiyomi.source.CatalogueSource
+import eu.kanade.tachiyomi.source.model.MangasPage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -80,27 +82,37 @@ internal class SourceHealthLedger(
 internal object SourceHealthSession {
     val ledger = SourceHealthLedger()
 
+    /** The same first-page operation used by Source Health's manual Check catalogue action. */
+    suspend fun checkCatalogue(source: CatalogueSource, enabled: () -> Boolean): MangasPage =
+        observe(source.id, enabled) { source.getPopularManga(1) }
+
     /** Exactly one caller-initiated operation. Never schedules retries or verification. */
     suspend fun <T> observe(
         sourceId: Long,
         enabled: () -> Boolean,
         request: suspend () -> T,
     ): T {
-        if (!enabled()) return request()
-        val ticket = ledger.begin(sourceId)
+        // Incognito disables observations, not isolation from a faulty extension.
+        val ticket = if (enabled()) ledger.begin(sourceId) else null
         return try {
             val result = request()
             currentCoroutineContext().ensureActive()
-            if (enabled()) ledger.finish(sourceId, ticket, null)
+            if (ticket != null && enabled()) ledger.finish(sourceId, ticket, null)
             result
         } catch (e: CancellationException) {
             throw e
+        } catch (_: LinkageError) {
+            // Includes ExceptionInInitializerError and subsequent NoClassDefFoundError.
+            // Do not catch VM errors, cancellation, or retry a broken initializer.
+            currentCoroutineContext().ensureActive()
+            if (ticket != null && enabled()) ledger.finish(sourceId, ticket, SourceSearchFailure.EXTENSION_INCOMPATIBLE)
+            throw ExtensionCompatibilityException()
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            if (enabled()) ledger.finish(sourceId, ticket, SourceSearchFailure.from(e))
+            if (ticket != null && enabled()) ledger.finish(sourceId, ticket, SourceSearchFailure.from(e))
             throw e
         } finally {
-            ledger.abandon(sourceId, ticket)
+            if (ticket != null) ledger.abandon(sourceId, ticket)
         }
     }
 }

@@ -16,6 +16,7 @@
     <string name="source_health_blocked">Request blocked by website</string>
     <string name="source_health_connection">Connection failed</string>
     <string name="source_health_unavailable">Website temporarily unavailable</string>
+    <string name="source_health_extension_incompatible">Extension could not initialize. Update the extension or restart the app.</string>
     <string name="source_health_unknown">Catalogue request failed</string>
     <string name="source_health_checking">Checking catalogue…</string>
     <string name="source_health_check_now">Check catalogue</string>

@@ -20,6 +20,7 @@ import eu.kanade.tachiyomi.source.SourceManager
 import eu.kanade.tachiyomi.util.chapter.ChapterFilter
 import eu.kanade.tachiyomi.util.manga.MangaShortcutManager
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.protobuf.ProtoBuf
 import uy.kohesive.injekt.api.InjektModule
 import uy.kohesive.injekt.api.InjektRegistrar
 import uy.kohesive.injekt.api.addSingleton
@@ -67,6 +68,10 @@ class AppModule(
                 coerceInputValues = true
             }
         }
+
+        // Extensions request the host's binary codec through Injekt. Register the API
+        // type explicitly, not the concrete Default singleton's subclass.
+        addSingletonFactory<ProtoBuf> { ProtoBuf.Default }
 
         addSingletonFactory { ChapterFilter() }
 

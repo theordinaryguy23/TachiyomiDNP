@@ -66,6 +66,58 @@ class SourceHealthTest {
     }
 
     @Test
+    fun linkageErrorsAreIsolatedAndRedactedWithoutAutomaticRetry() = runBlocking {
+        val ledger = SourceHealthSession.ledger
+        val errors = listOf(
+            ExceptionInInitializerError("fixture secret"),
+            NoClassDefFoundError("private.class"),
+            NoSuchMethodError("private method"),
+        )
+        var calls = 0
+        errors.forEach { error ->
+            try {
+                SourceHealthSession.observe(500, { true }) {
+                    calls++
+                    throw error
+                }
+                fail("Expected a recoverable compatibility error")
+            } catch (actual: ExtensionCompatibilityException) {
+                assertEquals("EXTENSION_INCOMPATIBLE", actual.message)
+                assertNull(actual.cause)
+                assertEquals(SourceSearchFailure.EXTENSION_INCOMPATIBLE, SourceSearchFailure.from(actual))
+            }
+            assertEquals(SourceSearchFailure.EXTENSION_INCOMPATIBLE, ledger.observations.value[500]?.failure)
+        }
+        assertEquals(3, calls)
+        assertFalse(ledger.redactedSummary(setOf(500L)).contains("private"))
+        SourceHealthSession.observe(501, { true }) { "healthy" }
+        assertNull(ledger.observations.value[501]?.failure)
+        assertTrue(ledger.observations.value.containsKey(501L))
+    }
+
+    @Test
+    fun disabledObservationsStillIsolateErrorsButDoNotRecordThem() = runBlocking {
+        try {
+            SourceHealthSession.observe(600, { false }) { throw NoClassDefFoundError("private") }
+            fail("Expected a recoverable compatibility error")
+        } catch (_: ExtensionCompatibilityException) {
+            assertTrue(SourceHealthSession.ledger.observations.value.isEmpty())
+        }
+    }
+
+    @Test
+    fun fatalVmErrorsAreNotConvertedOrRecorded() = runBlocking {
+        val fatal = OutOfMemoryError("synthetic only")
+        try {
+            SourceHealthSession.observe(700, { true }) { throw fatal }
+            fail("Fatal errors must not be converted")
+        } catch (actual: OutOfMemoryError) {
+            assertTrue(actual === fatal)
+        }
+        assertTrue(SourceHealthSession.ledger.observations.value.isEmpty())
+    }
+
+    @Test
     fun explicitSuccessReplacesFailureEvenWhenEmpty() = runBlocking {
         val ledger = SourceHealthSession.ledger
         ledger.finish(1, ledger.begin(1), SourceSearchFailure.BLOCKED)

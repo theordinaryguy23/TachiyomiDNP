@@ -152,9 +152,7 @@ class SourceHealthController : BaseController<SourceHealthControllerBinding>() {
         viewScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    SourceHealthSession.observe(source.id, { !preferences.incognitoMode().get() }) {
-                        source.getPopularManga(1)
-                    }
+                    SourceHealthSession.checkCatalogue(source) { !preferences.incognitoMode().get() }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -228,6 +226,7 @@ class SourceHealthController : BaseController<SourceHealthControllerBinding>() {
                     SourceSearchFailure.BLOCKED -> R.string.source_health_blocked
                     SourceSearchFailure.CONNECTION -> R.string.source_health_connection
                     SourceSearchFailure.UNAVAILABLE -> R.string.source_health_unavailable
+                    SourceSearchFailure.EXTENSION_INCOMPATIBLE -> R.string.source_health_extension_incompatible
                     SourceSearchFailure.UNKNOWN -> R.string.source_health_unknown
                 }
             }
