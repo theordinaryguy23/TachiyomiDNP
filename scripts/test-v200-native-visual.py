@@ -27,6 +27,20 @@ class VisualTest(unittest.TestCase):
         self.assertEqual(count[color],300)
         self.assertEqual(native.marker_counts(data,[(0,0,0)])[(0,0,0)],0)
 
+    def test_exact_rgb565_markers_are_unique_and_observed(self):
+        variants=native.marker_variant_map(native.MARKERS)
+        self.assertEqual(native.rgb565_roundtrip(native.MARKERS[4]),(58,130,90))
+        self.assertEqual(native.rgb565_roundtrip(native.MARKERS[6]),(74,142,74))
+        self.assertEqual(len(set(variants.values())),9)
+        for color in native.MARKERS:
+            rendered=native.rgb565_roundtrip(color)
+            data=fixture.png_bytes(30,30,lambda x,y:rendered)
+            counts=native.marker_counts(data)
+            self.assertEqual(counts[color],100)
+            self.assertEqual(sum(counts.values()),100)
+        with self.assertRaises(ValueError):
+            native.marker_variant_map([(63,130,88),(58,130,90)])
+
     def test_generated_page_marker_is_unique(self):
         self.assertEqual(fixture.PAGE_MARKER,native.EXPECTED_RESUME_MARKER)
         self.assertEqual(len(set(native.MARKERS)),9)
@@ -49,6 +63,18 @@ class VisualTest(unittest.TestCase):
         root=ET.fromstring('<hierarchy><node package="eu.kanade.tachiyomi.dnp" resource-id="eu.kanade.tachiyomi.dnp:id/resume_title" text="A Paper Garden" bounds="[0,0][90,30]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="eu.kanade.tachiyomi.dnp:id/title" text="A Paper Garden" bounds="[1,30][90,60]"/></hierarchy>')
         self.assertEqual(len(native.real_grid_title(root)),1)
         self.assertTrue(native.real_grid_title(root)[0].get("resource-id").endswith("/title"))
+
+    def test_immersive_hint_exact_os_information(self):
+        r=ET.fromstring('<hierarchy><node package="android" resource-id="android:id/immersive_cling_title" text="Viewing full screen"/><node package="android" resource-id="android:id/ok" text="Got it" clickable="true" bounds="[0,0][96,96]"/></hierarchy>')
+        self.assertTrue(native.immersive_hint_ok(r).get("resource-id")=="android:id/ok")
+        r.find("node[@text='Viewing full screen']").set("text","Other confirmation")
+        self.assertIsNone(native.immersive_hint_ok(r))
+
+    def test_notification_warning_exact_copy(self):
+        r=ET.fromstring('<hierarchy><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/alertTitle" text="Warning" bounds="[0,0][96,96]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/message" text="Allowing notifications is recommended to keep your library and app up to date." bounds="[0,0][96,96]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/button1" text="OK" clickable="true" bounds="[0,0][96,96]"/></hierarchy>')
+        self.assertTrue(native.notification_warning_ok(r).get("resource-id").endswith("/button1"))
+        r.find("node[@resource-id='x:id/message']").set("text","Delete everything?")
+        self.assertIsNone(native.notification_warning_ok(r))
 
     def test_notification_permission_only_declines_exact_app_prompt(self):
         r=ET.fromstring('<hierarchy><node package="com.google.android.permissioncontroller" resource-id="com.google.android.permissioncontroller:id/permission_message" text="Allow TachiyomiDNP to send you notifications?"/><node package="com.google.android.permissioncontroller" resource-id="com.google.android.permissioncontroller:id/permission_deny_button" clickable="true" bounds="[0,0][96,96]"/></hierarchy>')

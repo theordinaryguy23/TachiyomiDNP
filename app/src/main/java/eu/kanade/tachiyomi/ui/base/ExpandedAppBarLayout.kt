@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.base
 import android.content.Context
 import android.content.res.Configuration
 import android.util.AttributeSet
+import android.util.TypedValue
 import android.view.View
 import android.view.ViewPropertyAnimator
 import android.widget.FrameLayout
@@ -21,8 +22,11 @@ import com.bluelinelabs.conductor.Controller
 import com.google.android.material.appbar.AppBarLayout
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.ui.library.LibraryController
 import eu.kanade.tachiyomi.ui.main.FloatingSearchInterface
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.recents.RecentsController
+import eu.kanade.tachiyomi.ui.source.BrowseController
 import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.isTablet
@@ -57,6 +61,14 @@ ExpandedAppBarLayout@JvmOverloads
             get() = preferences.useLargeToolbar().get() && !isExtraSmall
 
         var compactSearchMode = false
+
+        // Only the three primary destinations use the Paper & Ink inline heading.
+        // Preserve explicit small toolbar selection and the classic large view for other themes
+        // and for detail screens with a heading icon or a longer title.
+        private val supportsInlineHeading = TypedValue().let { value ->
+            context.theme.resolveAttribute(R.attr.paperInkInlineHeading, value, true) && value.data != 0
+        }
+        private var inlineExpandedHeading = false
 
         /** Defines how the toolbar layout should be */
         private var toolbarMode = ToolbarState.EXPANDED
@@ -156,6 +168,10 @@ ExpandedAppBarLayout@JvmOverloads
             SEARCH_ONLY,
         }
 
+        private fun usesInlineHeading(controller: Controller?): Boolean =
+            supportsInlineHeading && useLargeToolbar && controller !is SmallToolbarInterface &&
+                (controller is LibraryController || controller is RecentsController || controller is BrowseController)
+
         fun setToolbarModeBy(
             controller: Controller?,
             useSmall: Boolean? = null,
@@ -180,6 +196,17 @@ ExpandedAppBarLayout@JvmOverloads
                         else -> ToolbarState.EXPANDED
                     }
                 }
+            val wasInline = inlineExpandedHeading
+            inlineExpandedHeading =
+                toolbarMode == ToolbarState.EXPANDED && usesInlineHeading(controller)
+            if (inlineExpandedHeading != wasInline) {
+                mainToolbar?.setInlineExpandedHeading(inlineExpandedHeading)
+                if (inlineExpandedHeading) {
+                    bigView?.isGone = true
+                } else if (toolbarMode == ToolbarState.EXPANDED) {
+                    bigView?.isVisible = true
+                }
+            }
         }
 
         fun hideBigView(
@@ -187,7 +214,7 @@ ExpandedAppBarLayout@JvmOverloads
             force: Boolean? = null,
             setTitleAlpha: Boolean = true,
         ) {
-            val useSmallAnyway = force ?: (useSmall || !useLargeToolbar)
+            val useSmallAnyway = inlineExpandedHeading || (force ?: (useSmall || !useLargeToolbar))
             bigView?.isGone = useSmallAnyway
             if (useSmallAnyway) {
                 mainToolbar?.backgroundColor = null
@@ -240,9 +267,12 @@ ExpandedAppBarLayout@JvmOverloads
             includeTabs: Boolean,
             includeLargeToolbar: Boolean,
             ignoreSearch: Boolean = false,
+            controller: Controller? = null,
         ): Int {
             val hasLargeToolbar = includeLargeToolbar && useLargeToolbar && (!compactSearchMode || ignoreSearch)
             val appBarHeight = attrToolbarHeight * (if (includeSearchToolbar && hasLargeToolbar) 2 else 1)
+            val inlineHeading = controller?.let(::usesInlineHeading) ?: inlineExpandedHeading
+            if (inlineHeading) return appBarHeight + if (includeTabs) 48.dpToPx else 0
             val widthMeasureSpec = MeasureSpec.makeMeasureSpec(resources.displayMetrics.widthPixels, MeasureSpec.AT_MOST)
             val heightMeasureSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
             bigTitleView?.measure(widthMeasureSpec, heightMeasureSpec)
@@ -308,7 +338,7 @@ ExpandedAppBarLayout@JvmOverloads
             }
             if (lockYPos) return
             val offset = scrollView?.computeVerticalScrollOffset() ?: 0
-            val bigHeight = bigView?.height ?: 0
+            val bigHeight = if (inlineExpandedHeading) 0 else bigView?.height ?: 0
             val realHeight = preLayoutHeightWhileSearching + paddingTop
             val tabHeight = if (tabsFrameLayout?.isVisible == true) 48.dpToPx else 0
             val shortH = if (toolbarMode != ToolbarState.EXPANDED || compactSearchMode) 0f else compactAppBarHeight
@@ -371,20 +401,26 @@ ExpandedAppBarLayout@JvmOverloads
                 useSearchToolbarForMenu(compactSearchMode || offset > realHeight - shortH - tabHeight)
                 return
             }
-            // If toolbar is expanded, we want to fade out the big view, then later the main toolbar
-            val alpha =
-                (bigHeight + newY * 2) / (bigHeight) + 0.45f // (realHeight.toFloat() + newY * 5) / realHeight.toFloat() + .33f
-            bigView?.alpha = MathUtils.clamp(if (alpha.isNaN()) 1f else alpha, 0f, 1f)
             val toolbarTextView = mainToolbar?.toolbarTitle ?: return
-            toolbarTextView.setTextColorAlpha(
-                (
-                    MathUtils.clamp(
-                        (1 - ((if (alpha.isNaN()) 1f else alpha) + 0.95f)) * 2,
-                        0f,
-                        1f,
-                    ) * 255
-                ).roundToInt(),
-            )
+            if (inlineExpandedHeading) {
+                // The title already shares the first row with the actions; don't fade it as if
+                // it were a duplicate of the old large-title view. The row itself still collapses.
+                toolbarTextView.setTextColorAlpha(255)
+            } else {
+                // If toolbar is expanded, we want to fade out the big view, then later the main toolbar
+                val alpha =
+                    (bigHeight + newY * 2) / (bigHeight) + 0.45f // (realHeight.toFloat() + newY * 5) / realHeight.toFloat() + .33f
+                bigView?.alpha = MathUtils.clamp(if (alpha.isNaN()) 1f else alpha, 0f, 1f)
+                toolbarTextView.setTextColorAlpha(
+                    (
+                        MathUtils.clamp(
+                            (1 - ((if (alpha.isNaN()) 1f else alpha) + 0.95f)) * 2,
+                            0f,
+                            1f,
+                        ) * 255
+                    ).roundToInt(),
+                )
+            }
             val mainToolbar = mainToolbar ?: return
             mainToolbar.alpha =
                 MathUtils.clamp(

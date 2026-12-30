@@ -164,9 +164,9 @@ class LibraryHeaderHolder(
             topMargin =
                 (
                     when {
-                        shorterMargin -> 8
-                        previousIsCollapsed -> 8
-                        else -> 24
+                        shorterMargin -> 0
+                        previousIsCollapsed -> 4
+                        else -> 12
                     }
                 ).dpToPx
         }

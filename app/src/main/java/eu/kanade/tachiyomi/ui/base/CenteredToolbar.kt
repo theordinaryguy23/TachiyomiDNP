@@ -18,6 +18,19 @@ CenteredToolbar@JvmOverloads
         context: Context,
         attrs: AttributeSet? = null,
     ) : BaseToolbar(context, attrs) {
+        private var inlineExpandedHeading = false
+
+        /** Large typography without a second empty/header row. Root actions retain their own space. */
+        fun setInlineExpandedHeading(enabled: Boolean) {
+            if (inlineExpandedHeading == enabled) return
+            inlineExpandedHeading = enabled
+            toolbarTitle.setTextAppearance(
+                if (enabled) R.style.TextAppearance_PaperInk_Headline else titleTextAppearance,
+            )
+            toolbarTitle.setTextColor(context.getResourceColor(R.attr.actionBarTintColor))
+            updateTitleGravity()
+        }
+
         override fun onFinishInflate() {
             super.onFinishInflate()
             toolbarTitle = findViewById<MaterialTextView>(R.id.toolbar_title)
@@ -31,8 +44,12 @@ CenteredToolbar@JvmOverloads
 
         override fun setCustomTitle(title: CharSequence?) {
             super.setCustomTitle(title)
+            updateTitleGravity()
+        }
+
+        private fun updateTitleGravity() {
             toolbarTitle.updateLayoutParams<LayoutParams> {
-                gravity = if (!onRoot) Gravity.START else Gravity.CENTER
+                gravity = if (!onRoot || inlineExpandedHeading) Gravity.START else Gravity.CENTER
             }
             toolbarTitle.compoundDrawablePadding = if (!onRoot) 6.dpToPx else 0
         }

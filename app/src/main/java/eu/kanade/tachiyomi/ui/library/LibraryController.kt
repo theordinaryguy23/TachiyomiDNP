@@ -1596,9 +1596,9 @@ open class LibraryController(
                 if (index == 0 && !isSubClass && query.isBlank()) 0 else headerPosition,
                 (
                     when {
-                        headerPosition == 0 || (index == 0 && !isSubClass && query.isBlank()) -> 0
-                        previousHeader?.category?.isHidden == true -> (-6).dpToPx
-                        else -> (-22).dpToPx
+                        headerPosition == 0 || index == 0 -> 0
+                        previousHeader?.category?.isHidden == true -> (-2).dpToPx
+                        else -> (-10).dpToPx
                     }
                 ) + appbarOffset,
             )

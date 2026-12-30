@@ -123,6 +123,28 @@ def notification_deny_control(root):
     return None
 
 
+def notification_warning_ok(root):
+    # App follow-up after the observed user-denied notifications dialog.
+    # Dismiss the exact warning, not arbitrary buttons labelled OK.
+    if (nodes(root,resources=("alertTitle",),texts=("Warning",))
+            and nodes(root,resources=("message",),texts=("Allowing notifications is recommended to keep your library and app up to date.",))):
+        return next((n for n in nodes(root,resources=("button1",),texts=("OK",))
+                     if n.get("clickable")=="true"),None)
+    return None
+
+
+def immersive_hint_ok(root):
+    # Exact Android first-use fullscreen information panel visible on the
+    # tested API35 emulator. This is not a permission or security decision.
+    known=any(n.get("package")=="android" and n.get("resource-id")=="android:id/immersive_cling_title"
+              and n.get("text")=="Viewing full screen" for n in root.iter("node"))
+    if known:
+        return next((n for n in root.iter("node") if n.get("package")=="android"
+                     and n.get("resource-id")=="android:id/ok" and n.get("text")=="Got it"
+                     and n.get("clickable")=="true"),None)
+    return None
+
+
 def await_ui(predicate, label, output, timeout=40):
     deadline = time.monotonic() + timeout
     last = None
@@ -133,6 +155,18 @@ def await_ui(predicate, label, output, timeout=40):
             if decline is not None:
                 ET.ElementTree(last).write(output/(label+"-notification-denied.xml"),encoding="utf-8")
                 tap(decline)
+                time.sleep(.5)
+                continue
+            warning=notification_warning_ok(last)
+            if warning is not None:
+                ET.ElementTree(last).write(output/(label+"-notification-warning-dismissed.xml"),encoding="utf-8")
+                tap(warning)
+                time.sleep(.5)
+                continue
+            immersive=immersive_hint_ok(last)
+            if immersive is not None:
+                ET.ElementTree(last).write(output/(label+"-fullscreen-hint-dismissed.xml"),encoding="utf-8")
+                tap(immersive)
                 time.sleep(.5)
                 continue
             if predicate(last):
@@ -158,6 +192,23 @@ def paeth(a, b, c):
     return a if pa <= pb and pa <= pc else b if pb <= pc else c
 
 
+def rgb565_roundtrip(color):
+    # Actual Android reader screenshots use RGB565-decoded page bitmaps.
+    # Expand exact encoded bit values to 8-bit channels; no fuzzy tolerance.
+    return tuple(round((c >> shift) * 255 / max_value)
+                 for c,shift,max_value in zip(color,(3,2,3),(31,63,31)))
+
+
+def marker_variant_map(colors):
+    variants={}
+    for color in colors:
+        for variant in (color,rgb565_roundtrip(color)):
+            if variant in variants and variants[variant]!=color:
+                raise ValueError("Ambiguous page marker under RGB565")
+            variants[variant]=color
+    return variants
+
+
 def marker_counts(png, colors=MARKERS):
     """Read native 8-bit RGB/RGBA screenshot scanlines (no imaging dependency)."""
     width, height = png_dimensions(png)
@@ -181,7 +232,7 @@ def marker_counts(png, colors=MARKERS):
         raise ValueError("Malformed screenshot rows")
     prev = bytearray(stride)
     counts = Counter()
-    targets = set(colors)
+    targets = marker_variant_map(colors)
     # Native screenshots are lossless; sample every third pixel and row, but
     # reconstruct each scanline to handle arbitrary PNG filter algorithms.
     for y in range(height):
@@ -201,7 +252,7 @@ def marker_counts(png, colors=MARKERS):
             for x in range(0, stride, bpp * 3):
                 color = tuple(row[x:x+3])
                 if color in targets:
-                    counts[color] += 1
+                    counts[targets[color]] += 1
         prev = row
     return counts
 
@@ -315,15 +366,48 @@ def real_grid_title(root, title=TITLE):
 
 
 def loaded_reader_page(output, label, require_resume=False):
-    deadline = time.monotonic() + 40
+    deadline = time.monotonic() + 60
+    tutorial_tapped=False
+    last=None
+    opened_at=None
     while time.monotonic() < deadline:
         if READER in foreground():
-            png = adb("exec-out","screencap","-p",binary=True)
-            counts = marker_counts(png)
+            if opened_at is None:
+                opened_at=time.monotonic()
+            try:
+                last=ui()
+            except (ET.ParseError,subprocess.SubprocessError):
+                time.sleep(.5)
+                continue
+            immersive=immersive_hint_ok(last)
+            if immersive is not None:
+                ET.ElementTree(last).write(output/(label+"-fullscreen-hint-dismissed.xml"),encoding="utf-8")
+                tap(immersive)
+                time.sleep(.7)
+                continue
+            png=adb("exec-out","screencap","-p",binary=True)
+            counts=marker_counts(png)
             if sum(counts.values()) > 300:
                 if not require_resume or counts[EXPECTED_RESUME_MARKER] > 300:
-                    return ui()
+                    return last
+            # Exact diagnostic images showed both first-time reader tutorial
+            # overlays darken the page markers while the real page is loaded.
+            # The navigation overlay hides on a normal user tap; use the
+            # center menu region to avoid turning the page. One tap, then
+            # require the same strict unoccluded marker and preserve evidence.
+            if (not tutorial_tapped and time.monotonic()-opened_at>3
+                    and nodes(last,resources=("reader_layout","viewer_container"))
+                    and not nodes(last,resources=("please_wait",))):
+                (output/(label+"-before-tutorial-tap.png")).write_bytes(png)
+                ET.ElementTree(last).write(output/(label+"-before-tutorial-tap.xml"),encoding="utf-8")
+                w,h=png_dimensions(png)
+                adb("shell","input","tap",str(w//2),str(h//2))
+                tutorial_tapped=True
+                time.sleep(1.5)
+                continue
         time.sleep(.5)
+    if last is not None:
+        ET.ElementTree(last).write(output/(label+"-FAILED.xml"),encoding="utf-8")
     (output/(label+"-FAILED.png")).write_bytes(adb("exec-out","screencap","-p",binary=True))
     raise AssertionError(f"{label}: reader did not display the expected synthetic page")
 
@@ -490,19 +574,64 @@ def open_fixture_detail(output, width, height):
     return await_ui(detail,"detail",output,timeout=10)
 
 
+def reader_visible(root):
+    return READER in foreground() and nodes(root,resources=("reader_layout","viewer_container"))
+
+
+def baseline_history_reader(output):
+    # Existing user-facing app history shortcut, not an injected Reader
+    # intent. The historical row is still an actual UI tap.
+    adb("shell","am","start","-W","-a","eu.kanade.tachiyomi.SHOW_RECENTLY_READ","-n",MAIN)
+    def row_title(root):
+        for node in nodes(root,resources=("recent_manga_layout",)):
+            titles=nodes(node,resources=("title",),texts=(TITLE,))
+            if titles:
+                return titles[0]
+        return None
+    r=await_ui(lambda t: row_title(t) is not None,"baseline-history-title",output)
+    time.sleep(1)
+    r=ui()
+    action=row_title(r)
+    if action is None:
+        raise AssertionError("Baseline history title no longer visible")
+    ET.ElementTree(r).write(output/"baseline-history-reader-entry.xml",encoding="utf-8")
+    (output/"baseline-history-reader-entry.png").write_bytes(adb("exec-out","screencap","-p",binary=True))
+    tap(action)
+    return loaded_reader_page(output,"baseline-history-reader",require_resume=False)
+
+
 def baseline_read_from_library(output, width, height):
     # 1.9.9's actual LocalSource composite error was observed and captured
-    # on this detail screen. Its real card Start Reading action avoids that
-    # detail path and lets the comparator still show genuine reader pages.
+    # on this detail screen. Try its real card Start Reading button, not the
+    # unclickable text child. A stable fresh tree avoids transition races.
     adb("shell","input","keyevent","4")
-    r=await_ui(lambda t: actual_manga_card(t) is not None,"baseline-library-reader-entry",output)
-    card=actual_manga_card(r)
-    buttons=nodes(card,resources=("play_layout","play_button"))
-    action=next((n for n in buttons if n.get("clickable")=="true"),None)
-    if action is None:
-        raise AssertionError("Baseline fixture card Start Reading action absent")
-    tap(action)
-    return loaded_reader_page(output,"baseline-grid-reader",require_resume=False)
+    for attempt in range(2):
+        r=await_ui(lambda t: actual_manga_card(t) is not None,"baseline-library-reader-entry",output)
+        time.sleep(1.3)
+        r=ui()
+        card=actual_manga_card(r)
+        if card is None:
+            continue
+        parents=nodes(card,resources=("play_layout",))
+        icons=nodes(card,resources=("play_button",),texts=("Start reading",))
+        action=next((n for n in parents if n.get("clickable")=="true"),None)
+        if action is None or not icons:
+            raise AssertionError("Baseline fixture card Start Reading action absent")
+        ET.ElementTree(r).write(output/f"baseline-grid-entry-{attempt}.xml",encoding="utf-8")
+        (output/f"baseline-grid-entry-{attempt}.png").write_bytes(adb("exec-out","screencap","-p",binary=True))
+        tap(icons[0])
+        try:
+            await_ui(reader_visible,f"baseline-grid-reader-open-{attempt}",output,timeout=10)
+            return loaded_reader_page(output,"baseline-grid-reader",require_resume=False), "baseline real grid Start Reading (detail unavailable)"
+        except AssertionError:
+            # A real reader launch that cannot display the page remains a
+            # failure, rather than silently substituting another route.
+            if READER in foreground():
+                raise
+            if not nodes(ui(),resources=("library_layout","library_grid_recycler")):
+                raise
+    print("OBSERVED baseline grid Start Reading did not open Reader after two actual taps; using actual history row")
+    return baseline_history_reader(output), "baseline real History row (detail and grid reader unavailable)"
 
 
 def run_case(output, phase, label, width, height, density, font, night, full):
@@ -545,8 +674,7 @@ def run_case(output, phase, label, width, height, density, font, night, full):
     capture(output,"manga-detail",r,width,height,density,report)
     if full:
         if baseline_error:
-            report["reader_entry"]="baseline real grid Start Reading (detail unavailable)"
-            r=baseline_read_from_library(output,width,height)
+            r,report["reader_entry"]=baseline_read_from_library(output,width,height)
         else:
             report["reader_entry"]="real manga detail Start/Resume"
             # Candidate must actually use its detail CTA, not a grid shortcut.
@@ -575,8 +703,9 @@ def run_case(output, phase, label, width, height, density, font, night, full):
         capture(output,"reader-controls",r,width,height,density,report,read_marker=True)
         adb("shell","input","keyevent","4")
         if baseline_error:
-            await_ui(lambda root: nodes(root,resources=("library_layout","library_grid_recycler")),
-                     "baseline-reader-back-to-library",output)
+            expected_back=("recents_layout","recents_frame_layout") if "History row" in report["reader_entry"] else ("library_layout","library_grid_recycler")
+            await_ui(lambda root: nodes(root,resources=expected_back),
+                     "baseline-reader-back-to-entry",output)
         else:
             await_ui(detail_header,"reader-back-to-details",output)
     launch_library()
