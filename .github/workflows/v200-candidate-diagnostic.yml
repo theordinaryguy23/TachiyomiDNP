@@ -1,0 +1,52 @@
+name: v2.0 candidate-only diagnostic native evidence
+on:
+  push:
+    branches: ['ops/v200-candidate-qa']
+    paths:
+      - '.github/workflows/v200-candidate-diagnostic.yml'
+      - 'scripts/**'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify exact prior debug-build source and artifact bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run='52685268590'
+          artifact='18214805571'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .head_sha)" = '7fe81fdd5d75c49615c58ac565a11f76fee6b1cd'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" --jq .digest)" = 'sha256:fc1f55952e667e27dd6dbc09e0f700c9ed7b014c43d9c716cfad5e01e8fbf0b9'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" --jq .workflow_run.id)" = "$run"
+          mkdir -p "$RUNNER_TEMP/tachi-debug-pair"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$RUNNER_TEMP/tachi-debug-pair.zip"
+          printf 'fc1f55952e667e27dd6dbc09e0f700c9ed7b014c43d9c716cfad5e01e8fbf0b9  %s\n' "$RUNNER_TEMP/tachi-debug-pair.zip" | sha256sum --check
+          unzip -t "$RUNNER_TEMP/tachi-debug-pair.zip"
+          unzip -q "$RUNNER_TEMP/tachi-debug-pair.zip" -d "$RUNNER_TEMP/tachi-debug-pair"
+          test -s "$RUNNER_TEMP/tachi-debug-pair/baseline.apk"
+          test -s "$RUNNER_TEMP/tachi-debug-pair/candidate.apk"
+      - name: Run actual Android 35 candidate-only journey from pinned debug APKs
+        run: |
+          sudo chmod a+rw /dev/kvm
+          scripts/diagnostic-candidate-visual.sh "$RUNNER_TEMP/tachi-debug-pair/baseline.apk" "$RUNNER_TEMP/tachi-debug-pair/candidate.apk" visual
+      - name: Preserve diagnostic-only native evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: diagnostic-candidate-only-native
+          path: |
+            ${{ runner.temp }}/tachi-emulator-visual/native/
+            ${{ runner.temp }}/tachi-emulator-visual/*.log
+          if-no-files-found: error
