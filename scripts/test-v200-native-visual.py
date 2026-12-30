@@ -57,6 +57,17 @@ class VisualTest(unittest.TestCase):
         with self.assertRaises(AssertionError):
             policy.preference_repos(ET.fromstring('<map><set name="extension_repos"/><set name="extension_repos"/></map>'))
 
+    def test_resume_action_rejects_card_under_actual_app_bar(self):
+        root=ET.fromstring('<hierarchy><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/app_bar" bounds="[0,0][720,160]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/resume_card" bounds="[32,0][688,92]"><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/resume_title" text="A Paper Garden" bounds="[152,0][576,15]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/resume_chapter" text="Chapter 02" bounds="[152,15][576,48]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/resume_page" text="Page 2 of 3" bounds="[152,48][576,81]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/resume_button" content-desc="Resume A Paper Garden, Chapter 02" clickable="true" bounds="[592,0][688,66]"/></node></hierarchy>')
+        ET.SubElement(root,"node",{"package":native.PACKAGE,"resource-id":"x:id/library_layout","bounds":"[0,0][720,1600]"})
+        self.assertTrue(native.has_resume(root))
+        self.assertFalse(native.resume_action_ready(root))
+        card=root.find("node[@resource-id='x:id/resume_card']")
+        card.set("bounds","[32,280][688,460]")
+        for node,ranges in zip(card,("[152,290][576,330]","[152,330][576,364]","[152,364][576,402]","[592,306][688,402]")):
+            node.set("bounds",ranges)
+        self.assertTrue(native.resume_action_ready(root))
+
     def test_browse_toolbar_rejects_duplicate_and_requires_actual_header(self):
         root=ET.fromstring('<hierarchy><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/toolbar" bounds="[0,0][320,48]"><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/action_filter" clickable="true" bounds="[220,0][260,48]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/action_more" content-desc="More" clickable="true" bounds="[260,0][300,48]"/><node package="eu.kanade.tachiyomi.dnp" content-desc="More options" clickable="true" bounds="[300,0][320,48]"/></node><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/source_health" text="Source Health Center" clickable="true" enabled="true" bounds="[0,80][320,128]"/><node package="eu.kanade.tachiyomi.dnp" content-desc="More options" clickable="true" bounds="[0,200][40,248]"/></hierarchy>')
         self.assertEqual(native.browse_toolbar_state(root),{"direct_more":1,"platform_overflow":1,"filter":1,"source_health_header":1})
