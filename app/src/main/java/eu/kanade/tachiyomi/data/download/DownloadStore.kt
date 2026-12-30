@@ -40,10 +40,26 @@ class DownloadStore(
      *
      * @param downloads the list of downloads to add.
      */
+    @Synchronized
     fun addAll(downloads: List<Download>) {
         preferences.edit {
             downloads.forEach { putString(getKey(it), serialize(it)) }
         }
+    }
+
+    /** One SharedPreferences edit, avoiding the separate persisted empty-queue state. */
+    @Synchronized
+    fun replaceAll(downloads: List<Download>) {
+        val records = downloads.mapIndexed { order, download ->
+            getKey(download) to json.encodeToString(
+                DownloadObject(download.manga.id!!, download.chapter.id!!, order),
+            )
+        }
+        preferences.edit {
+            clear()
+            records.forEach { (key, record) -> putString(key, record) }
+        }
+        counter = records.size
     }
 
     /**
@@ -51,6 +67,7 @@ class DownloadStore(
      *
      * @param download the download to remove.
      */
+    @Synchronized
     fun remove(download: Download) {
         preferences.edit {
             remove(getKey(download))
@@ -60,6 +77,7 @@ class DownloadStore(
     /**
      * Removes all the downloads from the store.
      */
+    @Synchronized
     fun clear() {
         preferences.edit {
             clear()

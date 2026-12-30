@@ -297,21 +297,18 @@ class RecentsPresenter(
         }
 
         if (query != oldQuery) return
-        val mangaList =
-            cReading
-                .distinctBy {
-                    if (query.isEmpty() && viewType.isAll) it.manga.id else it.chapter.id
-                }.filter { mch ->
-                    if (updatePageCount && !isOnFirstPage && query.isEmpty()) {
-                        if (viewType.isAll) {
-                            recentItems.none { mch.manga.id == it.mch.manga.id }
-                        } else {
-                            recentItems.none { mch.chapter.id == it.mch.chapter.id }
-                        }
-                    } else {
-                        true
-                    }
-                }
+        val excludeExisting = updatePageCount && !isOnFirstPage && query.isEmpty()
+        val allView = viewType.isAll
+        val existingKeys = if (excludeExisting) {
+            recentItems.mapTo(HashSet()) { if (allView) it.mch.manga.id else it.mch.chapter.id }
+        } else {
+            emptySet()
+        }
+        val mangaList = cReading
+            .distinctBy { if (query.isEmpty() && allView) it.manga.id else it.chapter.id }
+            .filterNot { mch ->
+                excludeExisting && (if (allView) mch.manga.id else mch.chapter.id) in existingKeys
+            }
         val pairs: List<Pair<MangaChapterHistory, Chapter>> =
             mangaList.mapNotNull {
                 val chapter: Chapter? =
@@ -535,11 +532,12 @@ class RecentsPresenter(
      * @param chapters the list of chapter from the database.
      */
     private fun setDownloadedChapters(chapters: List<RecentMangaItem>) {
+        val queuedByChapter = firstByKey(downloadManager.queue.snapshot()) { it.chapter.id }
         for (item in chapters.filter { it.chapter.id != null }) {
             if (downloadManager.isChapterDownloaded(item.chapter, item.mch.manga)) {
                 item.status = Download.State.DOWNLOADED
-            } else if (downloadManager.hasQueue()) {
-                item.download = downloadManager.queue.find { it.chapter.id == item.chapter.id }
+            } else if (queuedByChapter.isNotEmpty()) {
+                item.download = queuedByChapter[item.chapter.id]
                 item.status = item.download?.status ?: Download.State.default
             }
 
@@ -549,8 +547,8 @@ class RecentsPresenter(
                     downloadInfo.chapterId = chapter.id
                     if (downloadManager.isChapterDownloaded(chapter, item.mch.manga)) {
                         downloadInfo.status = Download.State.DOWNLOADED
-                    } else if (downloadManager.hasQueue()) {
-                        downloadInfo.download = downloadManager.queue.find { it.chapter.id == chapter.id }
+                    } else if (queuedByChapter.isNotEmpty()) {
+                        downloadInfo.download = queuedByChapter[chapter.id]
                         downloadInfo.status = downloadInfo.download?.status ?: Download.State.default
                     }
                     downloadInfo
@@ -562,7 +560,7 @@ class RecentsPresenter(
         recentItems
             .find {
                 download.chapter.id == it.chapter.id ||
-                    download.chapter.id in it.mch.extraChapters.map { ch -> ch.id }
+                    it.mch.extraChapters.any { ch -> ch.id == download.chapter.id }
             }?.apply {
                 if (chapter.id != download.chapter.id) {
                     val downloadInfo =

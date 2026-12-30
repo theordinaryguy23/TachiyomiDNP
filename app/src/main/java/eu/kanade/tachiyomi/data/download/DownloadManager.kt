@@ -136,18 +136,14 @@ class DownloadManager(
         if (downloads.isEmpty()) {
             DownloadJob.stop(context)
             downloader.queue.clear()
+            DownloadJob.callListeners(false, this)
             return
         }
-        val failures = downloads.filter { it.status == Download.State.ERROR }
-            .associateWith { it.failure ?: DownloadFailure.UNKNOWN }
         downloader.pause()
-        downloader.queue.clear()
-        downloader.queue.addAll(downloads)
-        failures.forEach { (download, failure) -> download.markFailed(failure) }
-        if (!wasPaused) {
-            val started = downloader.start(retryFailed = false)
-            DownloadJob.callListeners(started, this)
-        }
+        downloader.queue.replaceAll(downloads)
+        val started = if (!wasPaused) downloader.start(retryFailed = false) else false
+        // One structural refresh even when the queue was already paused.
+        DownloadJob.callListeners(started, this)
     }
 
     fun isPaused() = !downloader.isRunning

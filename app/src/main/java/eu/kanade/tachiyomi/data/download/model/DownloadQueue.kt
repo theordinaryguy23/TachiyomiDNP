@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.data.download.model
 
-import com.jakewharton.rxrelay.PublishRelay
 import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.Manga
 import eu.kanade.tachiyomi.data.download.DownloadStore
@@ -8,7 +7,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
-import rx.subjects.PublishSubject
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicLong
 
@@ -16,10 +14,6 @@ class DownloadQueue(
     private val store: DownloadStore,
     private val queue: MutableList<Download> = CopyOnWriteArrayList<Download>(),
 ) : List<Download> by queue {
-    private val statusSubject = PublishSubject.create<Download>()
-
-    private val updatedRelay = PublishRelay.create<Unit>()
-
     private val downloadListeners = CopyOnWriteArrayList<DownloadListener>()
     private val scope = MainScope()
 
@@ -40,12 +34,42 @@ class DownloadQueue(
         queue.addAll(downloads)
         structuralRevision.incrementAndGet()
         downloads.forEach { download ->
-            download.setStatusSubject(statusSubject)
             download.setStatusCallback(::setPagesFor)
             download.status = Download.State.QUEUE
         }
         store.addAll(downloads)
-        updatedRelay.call(Unit)
+    }
+
+    /**
+     * Change queue ordering in one store edit and one structural revision.
+     * Existing entries keep their status and progress callbacks. The caller has paused
+     * the active subscription before replacing its order, so verified pages remain intact.
+     */
+    fun replaceAll(downloads: List<Download>) {
+        val replacement = downloads.toList()
+        val previous = snapshot()
+        val plan = QueueReplacementPlan.between(previous, replacement)
+        store.replaceAll(replacement)
+        queue.clear()
+        queue.addAll(replacement)
+        structuralRevision.incrementAndGet()
+
+        plan.removed.forEach { download ->
+            download.setStatusCallback(null)
+            cancelProgress(download)
+            if (download.status != Download.State.DOWNLOADED) {
+                download.clearFailure()
+                download.status = Download.State.NOT_DOWNLOADED
+            }
+            callListeners(download)
+        }
+        plan.added.forEach { download ->
+            download.setStatusCallback(::setPagesFor)
+            // Failed entries retain their reason and retry semantics.
+            if (download.status != Download.State.ERROR) download.status = Download.State.QUEUE
+            else callListeners(download)
+        }
+        // Reordering retained entries changes position, not their transfer state.
     }
 
     fun remove(download: Download) {
@@ -53,7 +77,6 @@ class DownloadQueue(
         if (!removed) return
         structuralRevision.incrementAndGet()
         store.remove(download)
-        download.setStatusSubject(null)
         download.setStatusCallback(null)
         cancelProgress(download)
         if (download.status != Download.State.DOWNLOADED) {
@@ -61,12 +84,10 @@ class DownloadQueue(
             download.status = Download.State.NOT_DOWNLOADED
         }
         callListeners(download)
-        updatedRelay.call(Unit)
     }
 
     fun updateListeners() {
-        val listeners = downloadListeners.toList()
-        listeners.forEach { it.updateDownloads() }
+        downloadListeners.forEach { it.updateDownloads() }
     }
 
     fun remove(chapter: Chapter) {
@@ -85,7 +106,6 @@ class DownloadQueue(
 
     fun clear() {
         queue.forEach { download ->
-            download.setStatusSubject(null)
             download.setStatusCallback(null)
             cancelProgress(download)
             if (download.status != Download.State.DOWNLOADED) {
@@ -97,7 +117,6 @@ class DownloadQueue(
         queue.clear()
         structuralRevision.incrementAndGet()
         store.clear()
-        updatedRelay.call(Unit)
     }
 
     private fun cancelProgress(download: Download) {
@@ -127,7 +146,7 @@ class DownloadQueue(
     }
 
     fun addListener(listener: DownloadListener) {
-        downloadListeners.add(listener)
+        downloadListeners.addIfAbsent(listener)
     }
 
     fun removeListener(listener: DownloadListener) {
