@@ -212,6 +212,17 @@ class Downloader(
         isPaused = true
     }
 
+    /** Pause an interrupted worker without recursively cancelling WorkManager. */
+    internal fun pauseForWorkerStop() {
+        if (!isRunning) return
+        pause()
+        if (queue.isNotEmpty()) {
+            notifier.onDownloadPaused()
+        } else {
+            notifier.dismiss()
+        }
+    }
+
     /**
      * Removes everything from the queue.
      *

@@ -50,6 +50,7 @@ class RecentsPresenter(
 ) : BaseCoroutinePresenter<RecentsController>(),
     DownloadQueue.DownloadListener {
     private var recentsJob: Job? = null
+    private val subscriptions = RecentsSubscriptionRegistration()
     var recentItems = listOf<RecentMangaItem>()
         private set
     var query = ""
@@ -86,29 +87,32 @@ class RecentsPresenter(
 
     override fun onCreate() {
         super.onCreate()
-        downloadManager.addListener(this)
-        DownloadJob.downloadFlow.onEach(::downloadStatusChanged).launchIn(presenterScope)
-        LibraryUpdateJob.updateFlow.onEach(::onUpdateManga).launchIn(presenterScope)
         if (lastRecents != null) {
             if (recentItems.isEmpty()) {
                 recentItems = lastRecents ?: emptyList()
             }
             lastRecents = null
         }
-        getRecents()
-        listOf(
-            preferences.groupChaptersHistory(),
-            preferences.showReadInAllRecents(),
-            preferences.sortFetchedTime(),
-        ).forEach {
-            it
-                .asFlow()
-                .drop(1)
-                .onEach {
-                    resetOffsets()
-                    getRecents()
-                }.launchIn(presenterScope)
+        subscriptions.registerOnce {
+            downloadManager.addListener(this)
+            DownloadJob.downloadFlow.onEach(::downloadStatusChanged).launchIn(presenterScope)
+            LibraryUpdateJob.updateFlow.onEach(::onUpdateManga).launchIn(presenterScope)
+            listOf(
+                preferences.groupChaptersHistory(),
+                preferences.showReadInAllRecents(),
+                preferences.sortFetchedTime(),
+            ).forEach {
+                it
+                    .asFlow()
+                    .drop(1)
+                    .onEach {
+                        resetOffsets()
+                        getRecents()
+                    }.launchIn(presenterScope)
+            }
         }
+        // Re-entry refreshes the visible data without adding another listener or collector.
+        getRecents()
     }
 
     fun getRecents(updatePageCount: Boolean = false) {
@@ -506,8 +510,10 @@ class RecentsPresenter(
     }
 
     override fun onDestroy() {
+        subscriptions.unregisterOnce { downloadManager.removeListener(this) }
+        recentsJob?.cancel()
+        recentsJob = null
         super.onDestroy()
-        downloadManager.removeListener(this)
         lastRecents = recentItems
     }
 

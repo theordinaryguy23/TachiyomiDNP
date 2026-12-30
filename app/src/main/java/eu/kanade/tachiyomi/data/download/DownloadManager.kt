@@ -81,6 +81,9 @@ class DownloadManager(
      */
     fun stopDownloads(reason: String? = null, pausedFor: Downloader.PauseReason? = null) = downloader.stop(reason, pausedFor)
 
+    /** Worker-owned cleanup; must not cancel a replacement WorkManager request. */
+    internal fun pauseForWorkerStop() = downloader.pauseForWorkerStop()
+
     val pauseReason: Downloader.PauseReason?
         get() = downloader.pauseReason
 
