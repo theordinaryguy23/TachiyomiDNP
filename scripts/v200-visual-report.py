@@ -25,6 +25,10 @@ def compare(root):
         if base_status!="loaded":
             assert manifests[0]["baseline_known_defect_evidence"]
         summary.setdefault("detail_content",{})[case]={"baseline":base_status,"candidate":"loaded"}
+        wanted_browse={"direct_more":1,"platform_overflow":0,"filter":1,"source_health_header":1}
+        assert manifests[1]["browse_toolbar"]==wanted_browse, f"Duplicate/missing Browse toolbar actions in {case}"
+        summary.setdefault("browse_toolbar",{})[case]={"baseline":manifests[0]["browse_toolbar"],
+                                                       "candidate":manifests[1]["browse_toolbar"]}
         sections.append(f"<h2>{html.escape(case)}</h2>")
         for screen in screens:
             for phase in ("baseline","candidate"):
@@ -43,6 +47,14 @@ def compare(root):
                    for p in ("baseline","candidate")]
             sections.append(f"<h3>{html.escape(screen)}</h3><section>{''.join(links)}</section>")
         if case in ("normal-light","normal-dark"):
+            assert manifests[1]["browse_health_header_opened"], f"Source Health header not verified in {case}"
+            assert manifests[1]["browse_global_more_settings_opened"], f"Browse global More→Settings not verified in {case}"
+            for screen in ("candidate-browse-source-health","candidate-browse-global-more"):
+                assert (root/"candidate"/case/(screen+".png")).stat().st_size>1500
+                assert (root/"candidate"/case/(screen+".xml")).stat().st_size>100
+                sections.append(f'<h3>{html.escape(screen)}</h3><figure><img src="candidate/{case}/{screen}.png" loading="lazy"></figure>')
+            summary["browse_toolbar"][case]["header_opened"]=True
+            summary["browse_toolbar"][case]["global_more_settings_opened"]=True
             assert manifests[1]["reader_entry"]=="real manga detail Start/Resume"
             summary.setdefault("reader_entry",{})[case]=[m["reader_entry"] for m in manifests]
             assert manifests[1]["resume_fixture_marker_observed"], "Candidate did not prove seeded resume page"
