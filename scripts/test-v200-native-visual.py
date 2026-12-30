@@ -50,6 +50,12 @@ class VisualTest(unittest.TestCase):
         self.assertEqual(len(native.real_grid_title(root)),1)
         self.assertTrue(native.real_grid_title(root)[0].get("resource-id").endswith("/title"))
 
+    def test_notification_warning_exact_copy(self):
+        r=ET.fromstring('<hierarchy><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/alertTitle" text="Warning" bounds="[0,0][96,96]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/message" text="Allowing notifications is recommended to keep your library and app up to date." bounds="[0,0][96,96]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/button1" text="OK" clickable="true" bounds="[0,0][96,96]"/></hierarchy>')
+        self.assertTrue(native.notification_warning_ok(r).get("resource-id").endswith("/button1"))
+        r.find("node[@resource-id='x:id/message']").set("text","Delete everything?")
+        self.assertIsNone(native.notification_warning_ok(r))
+
     def test_notification_permission_only_declines_exact_app_prompt(self):
         r=ET.fromstring('<hierarchy><node package="com.google.android.permissioncontroller" resource-id="com.google.android.permissioncontroller:id/permission_message" text="Allow TachiyomiDNP to send you notifications?"/><node package="com.google.android.permissioncontroller" resource-id="com.google.android.permissioncontroller:id/permission_deny_button" clickable="true" bounds="[0,0][96,96]"/></hierarchy>')
         self.assertTrue(native.notification_deny_control(r).get("resource-id").endswith("permission_deny_button"))
