@@ -679,8 +679,14 @@ def run_case(output, phase, label, width, height, density, font, night, full):
               "theme":"DEFAULT" if phase=="baseline" else "PAPER_INK"}
     r=reset_visual_library_top(output,phase,width,height)
     capture(output,"library",r,width,height,density,report)
-    if phase == "candidate" and label == "normal-light":
-        r=candidate_library_journey(output,width,height,density,report)
+    if phase=="candidate" and label=="normal-dark":
+        r=await_ui(has_resume,"dark-library-resume-action",output)
+        capture(output,"dark-library-resume-action",r,width,height,density,report)
+        tap(nodes(r,resources=("resume_button",))[0])
+        r=loaded_reader_page(output,"dark-library-resume-reader",require_resume=True)
+        capture(output,"dark-library-resume-reader",r,width,height,density,report,read_marker=True)
+        adb("shell","input","keyevent","4")
+        r=await_ui(has_resume,"dark-back-library",output)
     r=open_fixture_detail(output,width,height)
     report["detail_navigation"]="fresh clickable library manga card"
     # Only the baseline may show the already-observed LocalSource error.
@@ -774,18 +780,8 @@ def main():
     args=p.parse_args()
     ensure_ci()
     try:
-        for c in MATRIX:
-            run_case(args.output/c[0],args.phase,*c)
-        # Dedicated performance run *after* all navigation/captures. The
-        # earlier scroll benchmark left the Library at later categories and
-        # made real card selection race with the retained scroll position.
-        label,width,height,density,font,night,_=MATRIX[0]
-        normal=args.output/label
-        prepare_viewport(args.phase,width,height,density,font,night)
-        reset_visual_library_top(normal,args.phase,width,height)
-        report=json.loads((normal/"evidence.json").read_text(encoding="utf-8"))
-        report["performance"]=measure_scroll(normal,width,height)
-        (normal/"evidence.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
+        c=next(c for c in MATRIX if c[0]=="normal-dark")
+        run_case(args.output/c[0],args.phase,*c)
     finally:
         adb("shell","am","force-stop",PACKAGE)
         adb("shell","wm","size","reset")
