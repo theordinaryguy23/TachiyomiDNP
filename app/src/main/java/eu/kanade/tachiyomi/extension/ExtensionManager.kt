@@ -136,6 +136,8 @@ class ExtensionManager(
         val extensions: List<Extension.Available> =
             try {
                 api.findExtensions()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.e(e, context.getString(R.string.extension_api_error))
                 withUIContext { context.toast(R.string.extension_api_error) }

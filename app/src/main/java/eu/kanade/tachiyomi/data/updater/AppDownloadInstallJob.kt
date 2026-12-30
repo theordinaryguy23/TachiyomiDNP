@@ -266,7 +266,6 @@ class AppDownloadInstallJob(
         private const val TAG = "AppDownloadInstaller"
         const val PACKAGE_INSTALLED_ACTION =
             "${BuildConfig.APPLICATION_ID}.SESSION_SELF_API_PACKAGE_INSTALLED"
-        internal const val EXTRA_FILE_URI = "${BuildConfig.APPLICATION_ID}.AppInstaller.FILE_URI"
         internal const val EXTRA_NOTIFY_ON_INSTALL = "ACTION_ON_INSTALL"
         internal const val EXTRA_DOWNLOAD_URL = "DOWNLOAD_URL"
         internal const val NOTIFY_ON_INSTALL_KEY = "notify_on_install_complete"

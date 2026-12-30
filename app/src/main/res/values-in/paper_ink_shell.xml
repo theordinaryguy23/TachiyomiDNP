@@ -22,4 +22,7 @@
     <string name="paper_ink_setting_advanced">Pemeliharaan dan diagnostik</string>
     <string name="paper_ink_setting_about">Versi, pembaruan dan kredit</string>
     <string name="paper_ink_side_nav_info">Navigasi otomatis mengikuti lebar jendela. Gunakan bilah bawah pada tampilan sempit dan bilah samping pada tampilan lebar; pilihan manual tetap diutamakan.</string>
+    <string name="paper_ink_no_repo_configured">Belum ada repositori. Tambahkan repositori yang Anda percayai.</string>
+    <string name="paper_ink_support_development">Dukung pengembangan</string>
+    <string name="paper_ink_support_development_summary">Tip sukarela untuk pemeliharaan melalui Ko-fi.</string>
 </resources>

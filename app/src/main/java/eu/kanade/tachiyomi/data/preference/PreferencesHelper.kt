@@ -320,7 +320,8 @@ class PreferencesHelper(
 
     fun automaticExtUpdates() = flowPrefs.getBoolean(Keys.automaticExtUpdates, true)
 
-    fun extensionRepos() = flowPrefs.getStringSet("extension_repos", setOf("https://raw.githubusercontent.com/keiyoushi/extensions/repo"))
+    // Never seed a remote source. Explicitly saved repository choices (including empty) stay intact.
+    fun extensionRepos() = flowPrefs.getStringSet("extension_repos", emptySet())
 
     fun installedExtensionsOrder() = flowPrefs.getInt(Keys.installedExtensionsOrder, InstalledExtensionsOrder.Name.value)
 

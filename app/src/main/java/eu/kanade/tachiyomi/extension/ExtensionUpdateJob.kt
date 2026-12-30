@@ -33,6 +33,7 @@ import eu.kanade.tachiyomi.util.system.connectivityManager
 import eu.kanade.tachiyomi.util.system.localeContext
 import eu.kanade.tachiyomi.util.system.notification
 import eu.kanade.tachiyomi.util.system.toInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import rikka.shizuku.Shizuku
 import uy.kohesive.injekt.Injekt
@@ -51,9 +52,15 @@ class ExtensionUpdateJob(
             if (!AutomaticUpdatePolicy.extensionCheckAllowed(true, preferences.automaticExtUpdates().get())) {
                 return@coroutineScope Result.success()
             }
+            if (preferences.extensionRepos().get().isEmpty()) {
+                preferences.extensionUpdatesCount().set(0)
+                return@coroutineScope Result.success()
+            }
             val pendingUpdates =
                 try {
                     ExtensionApi().checkForUpdates(context)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     return@coroutineScope Result.failure()
                 }

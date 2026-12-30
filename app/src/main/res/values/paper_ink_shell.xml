@@ -22,4 +22,7 @@
     <string name="paper_ink_setting_advanced">Maintenance and diagnostics</string>
     <string name="paper_ink_setting_about">Version, updates and credits</string>
     <string name="paper_ink_side_nav_info">Automatic navigation follows the available window width. Use the bottom bar on compact layouts and the side rail on wider layouts; your explicit preference takes priority.</string>
+    <string name="paper_ink_no_repo_configured">No repositories configured. Add a repository you trust.</string>
+    <string name="paper_ink_support_development">Support development</string>
+    <string name="paper_ink_support_development_summary">Optional tip for maintenance on Ko-fi.</string>
 </resources>

@@ -1104,6 +1104,10 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
     fun getExtensionUpdates(force: Boolean, manual: Boolean = false) {
         if (!AutomaticUpdatePolicy.extensionCheckAllowed(!manual, preferences.automaticExtUpdates().get())) return
+        if (!manual && preferences.extensionRepos().get().isEmpty()) {
+            preferences.extensionUpdatesCount().set(0)
+            return
+        }
         if (!manual && automaticExtensionCheck?.isActive == true) return
         if ((force && extensionManager.availableExtensionsFlow.value.isEmpty()) ||
             Date().time >= preferences.lastExtCheck().get() + TimeUnit.HOURS.toMillis(6)
