@@ -121,6 +121,8 @@ def write_private(path, data, original=None):
     reference = original or (path if exists(path) else BASE)
     owner = shell("stat -c %u:%g " + reference).strip()
     require(re.fullmatch(r"\d+:\d+", owner), "Unknown app file owner")
+    label = shell("ls -Zd " + reference).split()[0]
+    require(re.fullmatch(r"u:object_r:app_data_file:s0(?::c[0-9, c]+)?", label) and " " not in label, "Unknown app SELinux label")
     stage = path + ".ci-stage"
     parent = str(Path(path).parent)
     if not exists(parent):
@@ -130,8 +132,11 @@ def write_private(path, data, original=None):
     require(shell("sha256sum " + stage).split()[0] == hashlib.sha256(data).hexdigest(), "Fixture transfer hash mismatch")
     shell("chown " + owner + " " + stage + "; chmod 600 " + stage + "; mv -f " + stage + " " + path + "; restorecon " + path)
     require(shell("sha256sum " + path).split()[0] == hashlib.sha256(data).hexdigest(), "Fixture published hash mismatch")
-    # Label check uses actual app file context, not only successful file transfer.
-    require("app_data_file" in shell("ls -Z " + path), "App fixture label invalid")
+    # Label must match the baseline app's real MLS/MCS category, not just type.
+    if shell("ls -Zd " + path).split()[0] != label:
+        shell("chcon " + label + " " + path)
+    require(shell("ls -Zd " + path).split()[0] == label, "App fixture label invalid")
+    require(shell("stat -c %u:%g " + path).strip() == owner, "App fixture owner invalid")
 
 def preferences():
     if not exists(PREFS):

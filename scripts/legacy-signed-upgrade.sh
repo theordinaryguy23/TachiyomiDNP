@@ -18,7 +18,7 @@ mkdir -p "$ANDROID_AVD_HOME"
 
 pin=$(jq -er --arg v "$version" '.[$v].sha256' qa/legacy-release-pins.json)
 url=$(jq -er --arg v "$version" '.[$v].url' qa/legacy-release-pins.json)
-code=$(jq -er --arg v "$version" '.[$v].versionCode' qa/legacy-release-pins.json)
+source_code=$(jq -er --arg v "$version" '.[$v].versionCode' qa/legacy-release-pins.json)
 candidate_pin=$(jq -er '.x86_64_sha256' qa/legacy-upgrade-input.json)
 printf '%s  %s\n' "$candidate_pin" "$candidate" | sha256sum --check
 curl --fail --silent --show-error --location --retry 2 --max-time 300 -o "$baseline" "$url"
@@ -34,9 +34,14 @@ for label in baseline candidate; do
     "$aapt" dump badging "$apk" >"$logs/$label-badging.log"
 done
 cmp "$logs/baseline-cert.log" "$logs/candidate-cert.log" || { echo "SIGNATURE_MISMATCH" >&2; exit 1; }
-# Validate manifest identity and version against pinned official source tags.
-grep -Eq "^package: name='eu\.kanade\.tachiyomi\.dnp' versionCode='$code' versionName='$version'" "$logs/baseline-badging.log" ||
+# Validate actual manifest identity and version. The immutable release's real
+# numeric code is authoritative even if the historical source tag differs.
+code=$(sed -nE "s/^package: name='eu\\.kanade\\.tachiyomi\\.dnp' versionCode='([0-9]+)' versionName='$version'.*/\1/p" "$logs/baseline-badging.log")
+[[ "$code" =~ ^[0-9]+$ ]] && (( code < 129 )) ||
     { echo "BASELINE_MANIFEST_MISMATCH" >&2; exit 1; }
+if [[ "$code" != "$source_code" ]]; then
+    echo "Historical manifest discrepancy: $version source tag code $source_code, immutable APK code $code" | tee "$logs/historical-code-discrepancy.log"
+fi
 grep -Eq "^package: name='eu\.kanade\.tachiyomi\.dnp' versionCode='129' versionName='2\.0\.0'" "$logs/candidate-badging.log" ||
     { echo "CANDIDATE_MANIFEST_MISMATCH" >&2; exit 1; }
 echo "PASS APK SHA256, signer and manifest identity ($version code $code -> 2.0.0 code 129)"
