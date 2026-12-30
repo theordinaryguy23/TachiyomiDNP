@@ -5,7 +5,7 @@
     android:id="@+id/chapters_bottom_sheet"
     android:layout_width="match_parent"
     android:layout_height="300dp"
-    android:background="@drawable/bottom_sheet_rounded_background"
+    android:background="?attr/colorSurface"
     android:orientation="vertical"
     app:behavior_peekHeight="64dp"
     app:layout_behavior="com.google.android.material.bottomsheet.BottomSheetBehavior">
@@ -21,7 +21,7 @@
             android:id="@+id/pill"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="5dp"
+            android:layout_marginTop="6dp"
             android:alpha="0.25"
             android:importantForAccessibility="no"
             android:src="@drawable/draggable_pill"

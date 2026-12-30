@@ -10,4 +10,6 @@
     <string name="paper_ink_current_page">Halaman saat ini %1$s</string>
     <string name="paper_ink_total_pages">Total halaman %1$s</string>
     <string name="paper_ink_chapter_panel">Tampilkan atau sembunyikan daftar bab</string>
+    <string name="paper_ink_immersive_mode">Baca layar penuh</string>
+    <string name="paper_ink_hide_controls">Sembunyikan kontrol baca</string>
 </resources>

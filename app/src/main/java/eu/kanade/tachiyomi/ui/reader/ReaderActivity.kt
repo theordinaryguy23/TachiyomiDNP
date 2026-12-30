@@ -548,6 +548,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     }
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
+        menu.findItem(R.id.action_reader_immersive)?.isChecked = preferences.fullscreen().get()
         val splitItem = menu.findItem(R.id.action_shift_double_page)
         splitItem?.isVisible = ((viewer as? PagerViewer)?.config?.doublePages ?: false) && !canShowSplitAtBottom()
         binding.chaptersSheet.shiftPageButton.isVisible = ((viewer as? PagerViewer)?.config?.doublePages ?: false) && canShowSplitAtBottom()
@@ -704,6 +705,13 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             }
             R.id.action_reader_chapters -> {
                 binding.chaptersSheet.root.sheetBehavior?.expand()
+            }
+            R.id.action_reader_immersive -> {
+                preferences.fullscreen().set(!preferences.fullscreen().get())
+                invalidateOptionsMenu()
+            }
+            R.id.action_reader_hide_controls -> {
+                setMenuVisibility(false)
             }
             R.id.action_reader_settings -> {
                 TabbedReaderSettingsSheet(this).show()
