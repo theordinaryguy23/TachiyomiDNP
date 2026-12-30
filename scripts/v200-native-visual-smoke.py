@@ -541,10 +541,44 @@ def has_resume(root):
                     for n in nodes(root,resources=("resume_button",))))
 
 
+def resume_action_ready(root):
+    # Positive uiautomator bounds can describe a recycler item clipped
+    # underneath the system/search toolbar. The full Resume card and
+    # action must be inside the Library viewport and below its app bar.
+    if not has_resume(root):
+        return False
+    bars=nodes(root,resources=("app_bar",))
+    cards=nodes(root,resources=("resume_card",))
+    viewports=nodes(root,resources=("library_layout",))
+    if not bars or len(cards)!=1 or len(viewports)!=1:
+        return False
+    def bounds(n):
+        return tuple(map(int,re.findall(r"-?\d+",n.get("bounds",""))))
+    toolbar_bottom=max(bounds(n)[3] for n in bars)
+    x1,y1,x2,y2=bounds(cards[0])
+    va,vb,vc,vd=bounds(viewports[0])
+    if not (va<=x1<x2<=vc and max(vb,toolbar_bottom)<=y1<y2<=vd):
+        return False
+    for rid in ("resume_title","resume_chapter","resume_page","resume_button"):
+        items=nodes(root,resources=(rid,))
+        if len(items)!=1:
+            return False
+        a,b,c,d=bounds(items[0])
+        if not (x1<=a<c<=x2 and y1<=b<d<=y2 and b>=toolbar_bottom):
+            return False
+    return True
+
+
 def candidate_library_journey(output, width, height, density, report):
     # This is deliberately separate from the matched detail journey. The new
     # library Resume button itself must open real Chapter 02 page 02.
-    r=await_ui(has_resume,"library-resume-action",output)
+    r=reset_visual_library_top(output,"candidate",width,height)
+    time.sleep(.7)
+    r=ui()
+    if not resume_action_ready(r):
+        r=reset_visual_library_top(output,"candidate",width,height)
+    if not resume_action_ready(r):
+        raise AssertionError("Resume card is clipped by the actual app toolbar")
     capture(output,"candidate-library-resume-action",r,width,height,density,report)
     tap(nodes(r,resources=("resume_button",))[0])
     r=loaded_reader_page(output,"library-resume-reader",require_resume=True)
@@ -750,7 +784,7 @@ def reset_visual_library_top(output,phase,width,height):
     # QA198-category and the Continue Reading header was entirely offscreen.
     def at_top(root):
         if phase=="candidate":
-            return nodes(root,resources=("resume_title",),texts=(TITLE,))
+            return resume_action_ready(root)
         return nodes(root,resources=("category_title",),texts=("Visual shelf",)) or real_grid_title(root)
     r=await_ui(lambda t:nodes(t,resources=("library_layout","library_grid_recycler"))
                and nodes(t,resources=("category_title","manga_layout","shelf_group")),"visual-library-loaded",output)
