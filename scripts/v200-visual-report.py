@@ -21,7 +21,9 @@ def compare(root):
             assert manifests[0][field] == manifests[1][field], f"unmatched {case} {field}"
         assert manifests[1]["detail_content_status"]=="loaded", f"Candidate detail failed in {case}"
         base_status=manifests[0]["detail_content_status"]
-        assert base_status in ("loaded","baseline-local-source-error: Not used")
+        assert base_status in ("loaded","baseline-local-source-error: Not used","baseline-local-source-error: empty detail after bounded wait")
+        if base_status!="loaded":
+            assert manifests[0]["baseline_known_defect_evidence"]
         summary.setdefault("detail_content",{})[case]={"baseline":base_status,"candidate":"loaded"}
         sections.append(f"<h2>{html.escape(case)}</h2>")
         for screen in screens:
