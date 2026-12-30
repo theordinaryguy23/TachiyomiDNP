@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.library
 
 import android.view.View
 import androidx.core.view.ViewCompat
+import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
@@ -14,12 +15,30 @@ import eu.kanade.tachiyomi.data.image.coil.loadManga
 import eu.kanade.tachiyomi.databinding.PaperInkLibraryShelfBinding
 import eu.kanade.tachiyomi.ui.base.holder.BaseFlexibleViewHolder
 
+internal data class LibraryShelfPresentation(
+    val selected: LibraryShelf,
+    val empty: Boolean,
+    val resumeRevision: Long?,
+)
+
 /** Full-width content header; independent of category headers and selection/drag operations. */
 internal class LibraryShelfItem : AbstractFlexibleItem<LibraryShelfItem.Holder>() {
     var selected = LibraryShelf.ALL
     var resume: LibraryResumeEntry? = null
+        set(value) {
+            field = value
+            resumeRevision++
+        }
+    private var resumeRevision = 0L
     var showResume = true
     var empty = false
+
+    fun presentation(): LibraryShelfPresentation =
+        LibraryShelfPresentation(
+            selected,
+            empty && selected != LibraryShelf.ALL,
+            resumeRevision.takeIf { showResume && resume != null },
+        )
 
     override fun getLayoutRes(): Int = R.layout.paper_ink_library_shelf
 
@@ -34,7 +53,8 @@ internal class LibraryShelfItem : AbstractFlexibleItem<LibraryShelfItem.Holder>(
         position: Int,
         payloads: MutableList<Any>,
     ) {
-        holder.bind(selected, resume.takeIf { showResume }, empty && selected != LibraryShelf.ALL)
+        val state = presentation()
+        holder.bind(state, resume.takeIf { state.resumeRevision != null })
         (holder.itemView.layoutParams as? StaggeredGridLayoutManager.LayoutParams)?.isFullSpan = true
     }
 
@@ -47,6 +67,7 @@ internal class LibraryShelfItem : AbstractFlexibleItem<LibraryShelfItem.Holder>(
     class Holder(view: View, private val libraryAdapter: FlexibleAdapter<IFlexible<RecyclerView.ViewHolder>>) :
         BaseFlexibleViewHolder(view, libraryAdapter, true) {
         private val binding = PaperInkLibraryShelfBinding.bind(view)
+        private var boundResumeRevision: Long? = null
         private val controller get() = (libraryAdapter as? LibraryCategoryAdapter)?.controller
         private val choices = mapOf(
             LibraryShelf.ALL to binding.shelfAll,
@@ -66,10 +87,27 @@ internal class LibraryShelfItem : AbstractFlexibleItem<LibraryShelfItem.Holder>(
             }
         }
 
-        fun bind(shelf: LibraryShelf, entry: LibraryResumeEntry?, empty: Boolean) {
-            binding.shelfEmpty.isVisible = empty
-            choices[shelf]?.let { binding.shelfGroup.check(it.id) }
+        fun bind(state: LibraryShelfPresentation, entry: LibraryResumeEntry?) {
+            binding.shelfEmpty.isVisible = state.empty
+            choices[state.selected]?.let { chip ->
+                binding.shelfGroup.check(chip.id)
+                binding.shelfScroll.doOnLayout { scroll ->
+                    if (binding.shelfGroup.checkedChipId != chip.id) return@doOnLayout
+                    val target = LibraryShelfViewport.offsetFor(
+                        current = scroll.scrollX,
+                        viewportWidth = scroll.width,
+                        contentWidth = binding.shelfGroup.width,
+                        selectedLeft = chip.left,
+                        selectedRight = chip.right,
+                        rtl = scroll.layoutDirection == View.LAYOUT_DIRECTION_RTL,
+                    )
+                    if (target != scroll.scrollX) scroll.scrollTo(target, 0)
+                }
+            }
             binding.resumeCard.isVisible = entry != null
+            // Filter/category/header rebinds do not change the image or resume metadata.
+            if (boundResumeRevision == state.resumeRevision) return
+            boundResumeRevision = state.resumeRevision
             binding.resumeCover.dispose()
             binding.resumeCover.setImageDrawable(null)
             binding.resumeButton.setOnClickListener(null)

@@ -85,6 +85,7 @@ import eu.kanade.tachiyomi.data.updater.OtaInstallState
 import eu.kanade.tachiyomi.data.updater.AppUpdateChecker
 import eu.kanade.tachiyomi.data.updater.AppUpdateNotifier
 import eu.kanade.tachiyomi.data.updater.AppUpdateResult
+import eu.kanade.tachiyomi.data.updater.AutomaticUpdatePolicy
 import eu.kanade.tachiyomi.data.updater.RELEASE_URL
 import eu.kanade.tachiyomi.databinding.MainActivityBinding
 import eu.kanade.tachiyomi.extension.ExtensionManager
@@ -142,6 +143,7 @@ import eu.kanade.tachiyomi.util.view.snack
 import eu.kanade.tachiyomi.util.view.withFadeInTransaction
 import eu.kanade.tachiyomi.util.view.withFadeTransaction
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -180,6 +182,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     private val isUpdaterEnabled = BuildConfig.INCLUDE_UPDATER
     private var tabAnimation: ValueAnimator? = null
     private var searchBarAnimation: ValueAnimator? = null
+    private var automaticExtensionCheck: Job? = null
     private var overflowDialog: Dialog? = null
     var currentToolbar: Toolbar? = null
     var ogWidth: Int = Int.MAX_VALUE
@@ -1099,23 +1102,42 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         }
     }
 
-    fun getExtensionUpdates(force: Boolean) {
+    fun getExtensionUpdates(force: Boolean, manual: Boolean = false) {
+        if (!AutomaticUpdatePolicy.extensionCheckAllowed(!manual, preferences.automaticExtUpdates().get())) return
+        if (!manual && preferences.extensionRepos().get().isEmpty()) {
+            preferences.extensionUpdatesCount().set(0)
+            return
+        }
+        if (!manual && automaticExtensionCheck?.isActive == true) return
         if ((force && extensionManager.availableExtensionsFlow.value.isEmpty()) ||
             Date().time >= preferences.lastExtCheck().get() + TimeUnit.HOURS.toMillis(6)
         ) {
-            lifecycleScope.launch(Dispatchers.IO) {
+            val check = lifecycleScope.launch(Dispatchers.IO) {
                 try {
+                    // Recheck upon reaching the IO dispatcher; launch/resume is not user consent.
+                    if (!AutomaticUpdatePolicy.extensionCheckAllowed(!manual, preferences.automaticExtUpdates().get())) {
+                        return@launch
+                    }
                     extensionManager.findAvailableExtensions()
+                    if (!AutomaticUpdatePolicy.extensionCheckAllowed(!manual, preferences.automaticExtUpdates().get())) {
+                        return@launch
+                    }
                     val pendingUpdates =
                         ExtensionApi().checkForUpdates(
                             this@MainActivity,
                             extensionManager.availableExtensionsFlow.value.takeIf { it.isNotEmpty() },
                         )
+                    if (!AutomaticUpdatePolicy.extensionCheckAllowed(!manual, preferences.automaticExtUpdates().get())) {
+                        return@launch
+                    }
                     preferences.extensionUpdatesCount().set(pendingUpdates.size)
                     preferences.lastExtCheck().set(Date().time)
                 } catch (_: Exception) {
                 }
             }
+            // onCreate and onResume can both request an automatic check before either sets the date.
+            // Do not let one suppress an explicit operation (e.g. restore prerequisite).
+            if (!manual) automaticExtensionCheck = check
         }
     }
 

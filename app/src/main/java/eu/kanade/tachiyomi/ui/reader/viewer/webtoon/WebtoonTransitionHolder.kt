@@ -66,6 +66,7 @@ class WebtoonTransitionHolder(
      * Binds the given [transition] with this view holder, subscribing to its state.
      */
     fun bind(transition: ChapterTransition) {
+        clearStatus()
         transitionView.bind(transition, viewer.downloadManager, viewer.activity.viewModel.manga)
 
         transition.to?.let { observeStatus(it, transition) }
@@ -75,7 +76,14 @@ class WebtoonTransitionHolder(
      * Called when the view is recycled and being added to the view pool.
      */
     override fun recycle() {
+        clearStatus()
+    }
+
+    private fun clearStatus() {
         stateJob?.cancel()
+        stateJob = null
+        pagesContainer.removeAllViews()
+        pagesContainer.isVisible = false
     }
 
     /**
@@ -121,13 +129,6 @@ class WebtoonTransitionHolder(
     }
 
     /**
-     * Sets the loaded state on the pages container.
-     */
-    private fun setLoaded() {
-        // No additional view is added
-    }
-
-    /**
      * Sets the error state on the pages container.
      */
     private fun setError(
@@ -147,7 +148,7 @@ class WebtoonTransitionHolder(
                 setOnClickListener {
                     val toChapter = transition.to
                     if (toChapter != null) {
-                        viewer.activity.requestPreloadChapter(toChapter)
+                        viewer.activity.requestPreloadChapter(toChapter, explicitRetry = true)
                     }
                 }
             }

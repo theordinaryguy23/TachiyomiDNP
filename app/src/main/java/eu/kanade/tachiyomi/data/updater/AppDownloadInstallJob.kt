@@ -67,9 +67,13 @@ class AppDownloadInstallJob(
     }
 
     override suspend fun doWork(): Result {
+        val idleRun = inputData.getBoolean(IDLE_RUN, false)
+        // Legacy enqueued idle jobs may have been created before this preference changed.
+        if (!AutomaticUpdatePolicy.appDownloadAllowed(idleRun, preferences.appShouldAutoUpdate())) {
+            return Result.success()
+        }
         // Reuse a verified pending APK or existing session; never commit overlapping self-updates.
         if (OtaInstallState.reconcile(context)) return Result.success()
-        val idleRun = inputData.getBoolean(IDLE_RUN, false)
         val url: String
         if (idleRun) {
             if (
@@ -88,6 +92,10 @@ class AppDownloadInstallJob(
                 withIOContext {
                     AppUpdateChecker().checkForUpdate(context, true, doExtrasAfterNewUpdate = false)
                 }
+            // No automatic APK transfer if the preference changed during release lookup.
+            if (!AutomaticUpdatePolicy.appDownloadAllowed(idleRun, preferences.appShouldAutoUpdate())) {
+                return Result.success()
+            }
             if (result is AppUpdateResult.NewUpdate) {
                 AppUpdateNotifier(context.localeContext).cancel()
                 AppUpdateNotifier.releasePageUrl = result.release.releaseLink
@@ -258,7 +266,6 @@ class AppDownloadInstallJob(
         private const val TAG = "AppDownloadInstaller"
         const val PACKAGE_INSTALLED_ACTION =
             "${BuildConfig.APPLICATION_ID}.SESSION_SELF_API_PACKAGE_INSTALLED"
-        internal const val EXTRA_FILE_URI = "${BuildConfig.APPLICATION_ID}.AppInstaller.FILE_URI"
         internal const val EXTRA_NOTIFY_ON_INSTALL = "ACTION_ON_INSTALL"
         internal const val EXTRA_DOWNLOAD_URL = "DOWNLOAD_URL"
         internal const val NOTIFY_ON_INSTALL_KEY = "notify_on_install_complete"
@@ -276,6 +283,9 @@ class AppDownloadInstallJob(
             notifyOnInstall: Boolean,
             waitUntilIdle: Boolean = false,
         ) {
+            val shouldAutoUpdate = Injekt.get<PreferencesHelper>().appShouldAutoUpdate()
+            if (!AutomaticUpdatePolicy.appDownloadAllowed(waitUntilIdle, shouldAutoUpdate)) return
+
             val data = Data.Builder()
             data.putString(EXTRA_DOWNLOAD_URL, url)
             data.putBoolean(EXTRA_NOTIFY_ON_INSTALL, notifyOnInstall)
@@ -285,7 +295,6 @@ class AppDownloadInstallJob(
                     .apply {
                         if (waitUntilIdle) {
                             data.putBoolean(IDLE_RUN, true)
-                            val shouldAutoUpdate = Injekt.get<PreferencesHelper>().appShouldAutoUpdate()
                             val constraints =
                                 Constraints
                                     .Builder()
@@ -305,7 +314,12 @@ class AppDownloadInstallJob(
                     }.build()
             WorkManager
                 .getInstance(context)
-                .enqueueUniqueWork(TAG, ExistingWorkPolicy.REPLACE, request)
+                // A background offer must not replace already queued/running manual work.
+                .enqueueUniqueWork(
+                    TAG,
+                    if (waitUntilIdle) ExistingWorkPolicy.KEEP else ExistingWorkPolicy.REPLACE,
+                    request,
+                )
         }
 
         fun stop(context: Context) {

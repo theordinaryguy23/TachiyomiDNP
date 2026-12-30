@@ -463,14 +463,32 @@ def candidate_library_journey(output, width, height, density, report):
     for target in ("shelf_reading","shelf_unread","shelf_completed"):
         tap(seek_shelf(r,target,width,output))
         if target=="shelf_completed":
-            predicate=lambda t: checked(t,target) and nodes(t,resources=("shelf_empty",)) and not real_grid_title(t)
+            # Selection replaces the dataset/header and can reset the row's
+            # horizontal scroll. Require actual empty result first, then
+            # reveal offscreen Completed again to inspect checked semantics.
+            empty=lambda t: nodes(t,resources=("shelf_empty",)) and not nodes(t,resources=("manga_layout",))
+            r=await_ui(empty,"completed-empty-content",output)
+            for _ in range(3):
+                seek_shelf(r,target,width,output)
+                r=ui()
+                if empty(r) and checked(r,target):
+                    break
+            else:
+                raise AssertionError("Completed shelf was empty but selected chip could not be observed")
         else:
             predicate=lambda t: checked(t,target) and real_grid_title(t) and not nodes(t,resources=("resume_title",))
-        r=await_ui(predicate,target,output)
+            r=await_ui(predicate,target,output)
         capture(output,"candidate-"+target,r,width,height,density,report)
     tap(seek_shelf(r,"shelf_all",width,output))
-    r=await_ui(lambda t: checked(t,"shelf_all") and has_resume(t) and not nodes(t,resources=("shelf_empty",)),
-               "smart-shelf-reset",output)
+    all_content=lambda t: has_resume(t) and real_grid_title(t) and not nodes(t,resources=("shelf_empty",))
+    r=await_ui(all_content,"smart-shelf-reset-content",output)
+    for _ in range(3):
+        seek_shelf(r,"shelf_all",width,output)
+        r=ui()
+        if all_content(r) and checked(r,"shelf_all"):
+            break
+    else:
+        raise AssertionError("All shelf restored its content but selected chip could not be observed")
     capture(output,"candidate-shelf-all-reset",r,width,height,density,report)
     report["smart_shelves_actual_ui"]={"reading":True,"unread":True,"completed_empty":True,"reset":True}
     # Search by a true title through the existing search card/menu, then clear.
@@ -634,15 +652,32 @@ def baseline_read_from_library(output, width, height):
     return baseline_history_reader(output), "baseline real History row (detail and grid reader unavailable)"
 
 
+def reset_visual_library_top(output,phase,width,height):
+    # Preserve the real upgrade, but remove retained *scroll position* via
+    # ordinary user gestures. After baseline performance the app remembered
+    # QA198-category and the Continue Reading header was entirely offscreen.
+    def at_top(root):
+        if phase=="candidate":
+            return nodes(root,resources=("resume_title",),texts=(TITLE,))
+        return nodes(root,resources=("category_title",),texts=("Visual shelf",)) or real_grid_title(root)
+    r=await_ui(lambda t:nodes(t,resources=("library_layout","library_grid_recycler"))
+               and nodes(t,resources=("category_title","manga_layout","shelf_group")),"visual-library-loaded",output)
+    for _ in range(12):
+        if at_top(r):
+            return r
+        adb("shell","input","swipe",str(width//2),str(int(height*.25)),str(width//2),str(int(height*.77)),"450")
+        time.sleep(.5)
+        r=ui()
+    return await_ui(at_top,"visual-library-first-category",output,timeout=12)
+
+
 def run_case(output, phase, label, width, height, density, font, night, full):
     output.mkdir(parents=True,exist_ok=True)
     prepare_viewport(phase,width,height,density,font,night)
     report = {"requested_viewport_px": [width,height], "density_dpi":density,
               "font_scale":font,"night_mode":night,
               "theme":"DEFAULT" if phase=="baseline" else "PAPER_INK"}
-    r = await_ui(lambda root: nodes(root, resources=("library_layout","library_grid_recycler","manga_layout"))
-                 and nodes(root, texts=(TITLE, "QA198-Title 0000", "QA198-Title 0001", "Blue Lantern")),
-                 "library",output)
+    r=reset_visual_library_top(output,phase,width,height)
     capture(output,"library",r,width,height,density,report)
     if phase == "candidate" and label == "normal-light":
         r=candidate_library_journey(output,width,height,density,report)
@@ -747,6 +782,7 @@ def main():
         label,width,height,density,font,night,_=MATRIX[0]
         normal=args.output/label
         prepare_viewport(args.phase,width,height,density,font,night)
+        reset_visual_library_top(normal,args.phase,width,height)
         report=json.loads((normal/"evidence.json").read_text(encoding="utf-8"))
         report["performance"]=measure_scroll(normal,width,height)
         (normal/"evidence.json").write_text(json.dumps(report,indent=2),encoding="utf-8")

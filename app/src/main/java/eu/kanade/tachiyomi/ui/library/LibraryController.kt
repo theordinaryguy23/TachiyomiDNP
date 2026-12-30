@@ -202,7 +202,9 @@ open class LibraryController(
     private var observeLater: Boolean = false
     var searchItem = SearchGlobalItem()
     private val shelfItem = LibraryShelfItem()
+    private val resumeRefresh = LibraryResumeRefreshGate()
     private var continueReadingJob: Job? = null
+    private var lastShelfPresentation: LibraryShelfPresentation? = null
     private var resumeOpenJob: Job? = null
     private var performFilterJob: Job? = null
     private var pendingLibraryUpdate: (() -> Unit)? = null
@@ -622,11 +624,12 @@ open class LibraryController(
         binding.libraryGridRecycler.recycler.setHasFixedSize(true)
         binding.libraryGridRecycler.recycler.adapter = adapter
         if (!isSubClass) {
+            lastShelfPresentation = null
             adapter.addScrollableHeader(shelfItem)
             refreshContinueReading()
             preferences.incognitoMode().asFlow().drop(1).onEach { enabled ->
                 if (enabled) {
-                    continueReadingJob?.cancel()
+                    cancelContinueReading()
                     resumeOpenJob?.cancel()
                     shelfItem.resume = null
                     refreshShelfHeader()
@@ -1128,6 +1131,7 @@ open class LibraryController(
                 staggeredBundle = null
             }
         } else {
+            cancelContinueReading()
             saveStaggeredState()
             updateFilterSheetY()
             closeTip()
@@ -1147,7 +1151,7 @@ open class LibraryController(
         super.onChangeEnded(changeHandler, changeType)
         if (isPoppingIn) {
             isPoppingIn = false
-            tempItems?.let { onNextLibraryUpdate(it) }
+            tempItems?.let { onNextLibraryUpdate(it, refreshResume = false) }
             tempItems = null
         }
         if (changeType.isEnter && isBindingInitialized) refreshContinueReading()
@@ -1157,8 +1161,10 @@ open class LibraryController(
         super.onActivityResumed(activity)
         if (!isBindingInitialized) return
         updateFilterSheetY()
+        val reload = observeLater
+        observeLater = false
         refreshContinueReading()
-        if (observeLater) {
+        if (reload) {
             presenter.getLibrary()
         }
     }
@@ -1166,6 +1172,7 @@ open class LibraryController(
     override fun onActivityPaused(activity: Activity) {
         super.onActivityPaused(activity)
         observeLater = true
+        cancelContinueReading()
     }
 
     override fun onDestroyView(view: View) {
@@ -1178,8 +1185,8 @@ open class LibraryController(
         displaySheet = null
         performFilterJob?.cancel()
         performFilterJob = null
-        continueReadingJob?.cancel()
-        continueReadingJob = null
+        cancelContinueReading()
+        lastShelfPresentation = null
         resumeOpenJob?.cancel()
         resumeOpenJob = null
         shelfItem.resume = null
@@ -1196,6 +1203,7 @@ open class LibraryController(
     open fun onNextLibraryUpdate(
         mangaMap: List<LibraryItem>,
         freshStart: Boolean = false,
+        refreshResume: Boolean = true,
     ) {
         if (isPoppingIn) {
             tempItems = mangaMap
@@ -1207,8 +1215,9 @@ open class LibraryController(
             (activity as? MainActivity)?.showNotificationPermissionPrompt()
         }
         adapter.setItems(mangaMap)
-        // Favorites may have been removed or their reading state changed.
-        refreshContinueReading()
+        // A full database reload can change favorites/history. Sorting, badges and
+        // category/shelf projection alone do not invalidate the resume result.
+        if (refreshResume) refreshContinueReading()
         // Follow the most recent dataset even if the user changes the query during filtering.
         pendingLibraryUpdate = { finishLibraryUpdate(freshStart) }
         requestLibraryFilter(debounce = false)
@@ -1220,40 +1229,64 @@ open class LibraryController(
         shelfItem.empty = false
         presenter.selectShelf(shelf)
         refreshShelfHeader()
+        refreshContinueReading()
         mAdapter?.isLongPressDragEnabled = canDrag()
         binding.libraryGridRecycler.recycler.scrollToPosition(0)
     }
+
+    private fun canShowResume(): Boolean =
+        !isSubClass && query.isBlank() && presenter.selectedShelf == LibraryShelf.ALL &&
+            !preferences.incognitoMode().get()
 
     private fun refreshShelfHeader() {
         val target = mAdapter ?: return
         if (isSubClass || !target.scrollableHeaders.contains(shelfItem)) return
         shelfItem.selected = presenter.selectedShelf
-        shelfItem.showResume = query.isBlank() && presenter.selectedShelf == LibraryShelf.ALL &&
-            !preferences.incognitoMode().get()
+        shelfItem.showResume = canShowResume()
+        val presentation = shelfItem.presentation()
+        if (lastShelfPresentation == presentation) return
+        lastShelfPresentation = presentation
         target.updateItem(shelfItem)
     }
 
-    private fun refreshContinueReading() {
-        if (isSubClass || mAdapter == null) return
+    private fun cancelContinueReading() {
+        resumeRefresh.cancel()
         continueReadingJob?.cancel()
-        if (preferences.incognitoMode().get()) {
-            shelfItem.resume = null
-            refreshShelfHeader()
+        continueReadingJob = null
+    }
+
+    private fun refreshContinueReading() {
+        val target = mAdapter ?: return
+        if (!canShowResume() || !isControllerVisible || observeLater) {
+            cancelContinueReading()
+            if (preferences.incognitoMode().get()) {
+                shelfItem.resume = null
+                refreshShelfHeader()
+            }
             return
         }
-        val target = mAdapter
+        val ticket = resumeRefresh.request() ?: return
         continueReadingJob = viewScope.launchUI {
-            val entry = try {
-                presenter.getContinueReading()
-            } catch (cancel: kotlinx.coroutines.CancellationException) {
-                throw cancel
-            } catch (error: Exception) {
-                android.util.Log.w("LibraryController", "Could not load reading history", error)
-                null
+            while (true) {
+                val entry = try {
+                    presenter.getContinueReading()
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    android.util.Log.w("LibraryController", "Could not load reading history", error)
+                    null
+                }
+                if (!resumeRefresh.isCurrent(ticket) || mAdapter !== target || view == null ||
+                    !canShowResume() || !isControllerVisible || observeLater
+                ) {
+                    if (resumeRefresh.isCurrent(ticket)) resumeRefresh.cancel()
+                    return@launchUI
+                }
+                if (resumeRefresh.complete(ticket)) continue
+                shelfItem.resume = entry
+                refreshShelfHeader()
+                break
             }
-            if (mAdapter !== target || view == null || preferences.incognitoMode().get()) return@launchUI
-            shelfItem.resume = entry
-            refreshShelfHeader()
         }
     }
 
@@ -1298,7 +1331,7 @@ open class LibraryController(
                 if (!hasActiveFilters) {
                     listOf(
                         EmptyView.Action(R.string.getting_started_guide) {
-                            activity?.openInBrowser("https://tachiyomi.org/docs/guides/getting-started#_2-adding-sources")
+                            activity?.openInBrowser("https://github.com/theordinaryguy23/TachiyomiDNP#extensions")
                         },
                     )
                 } else {
@@ -1641,6 +1674,7 @@ open class LibraryController(
     }
 
     fun search(query: String?): Boolean {
+        val wasSearching = this.query.isNotBlank()
         val isShowAllCategoriesSet = preferences.showAllCategories().get()
         if (!query.isNullOrBlank() && this.query.isBlank() && !isShowAllCategoriesSet) {
             presenter.forceShowAllCategories = preferences.showAllCategoriesWhenSearchingSingleCategory().get()
@@ -1672,6 +1706,7 @@ open class LibraryController(
             adapter.removeScrollableHeader(searchItem)
         }
         refreshShelfHeader()
+        if (wasSearching != this.query.isNotBlank()) refreshContinueReading()
         updateLibraryEmptyState()
         requestLibraryFilter(debounce = true)
         return true

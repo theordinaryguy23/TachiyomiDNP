@@ -274,6 +274,8 @@ internal class ExtensionApi {
     ): List<Extension.Available> =
         withIOContext {
             val extensions = prefetchedExtensions ?: findExtensions()
+            // No repository candidates means no update is possible; don't rescan installed APKs.
+            if (extensions.isEmpty()) return@withIOContext emptyList()
 
             val extensionManager: ExtensionManager = Injekt.get()
             val installedExtensions =

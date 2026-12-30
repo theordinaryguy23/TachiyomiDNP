@@ -33,29 +33,20 @@ class LocalSource(
     UnmeteredSource {
     companion object {
         const val ID = 0L
-        const val HELP_URL = "https://tachiyomi.org/docs/guides/local-source/"
+        const val HELP_URL = "https://github.com/theordinaryguy23/TachiyomiDNP"
 
         private const val COVER_NAME = "cover.jpg"
         private val LATEST_THRESHOLD = TimeUnit.MILLISECONDS.convert(7, TimeUnit.DAYS)
-        private val langMap = hashMapOf<String, String>()
+        private val languageCache = LocalLanguageCache()
 
         fun getMangaLang(
             manga: SManga,
             context: Context,
         ): String {
-            return langMap.getOrPut(manga.url) {
-                val localDetails =
-                    getBaseDirectories(context)
-                        .asSequence()
-                        .mapNotNull { File(it, manga.url).listFiles()?.toList() }
-                        .flatten()
-                        .firstOrNull { it.extension.equals("json", ignoreCase = true) }
-
-                return if (localDetails != null) {
-                    val obj = Json.decodeFromStream<MangaJson>(localDetails.inputStream())
-                    obj.lang ?: "other"
-                } else {
-                    "other"
+            val directories = getBaseDirectories(context).map { File(it, manga.url) }
+            return languageCache.get(manga.url, directories) { localDetails ->
+                localDetails.inputStream().use { input ->
+                    Json.decodeFromStream<MangaJson>(input).lang ?: "other"
                 }
             }
         }
@@ -223,10 +214,9 @@ class LocalSource(
                 .flatten()
                 .firstOrNull { it.extension.equals("json", ignoreCase = true) }
 
+        languageCache.invalidate(manga.url)
         return if (localDetails != null) {
-            val obj = json.decodeFromStream<MangaJson>(localDetails.inputStream())
-
-            obj.lang?.let { langMap[manga.url] = it }
+            val obj = localDetails.inputStream().use { json.decodeFromStream<MangaJson>(it) }
             SManga.create().apply {
                 title = obj.title ?: manga.title
                 author = obj.author ?: manga.author
@@ -248,11 +238,14 @@ class LocalSource(
             getBaseDirectories(context).map { File(it, manga.url) }.find {
                 it.exists()
             } ?: return
-        lang?.let { langMap[manga.url] = it }
         val json = Json { prettyPrint = true }
         val existingFileName = directory.listFiles()?.find { it.extension == "json" }?.name
         val file = File(directory, existingFileName ?: "info.json")
-        file.writeText(json.encodeToString(manga.toJson(lang)))
+        try {
+            file.writeText(json.encodeToString(manga.toJson(lang)))
+        } finally {
+            languageCache.invalidate(manga.url)
+        }
     }
 
     private fun SManga.toJson(lang: String?): MangaJson =

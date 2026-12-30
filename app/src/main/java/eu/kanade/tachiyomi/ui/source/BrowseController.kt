@@ -890,6 +890,6 @@ class BrowseController :
     ) : Parcelable
 
     companion object {
-        const val HELP_URL = "https://tachiyomi.org/docs/guides/source-migration"
+        const val HELP_URL = "https://github.com/theordinaryguy23/TachiyomiDNP/issues"
     }
 }

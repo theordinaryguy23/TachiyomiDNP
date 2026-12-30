@@ -60,7 +60,12 @@ class SettingsBrowseController : SettingsController() {
 
                     val repoCount = preferences.extensionRepos().get().count()
                     titleRes = R.string.extension_repos
-                    if (repoCount > 0) summary = context.resources.getQuantityString(R.plurals.num_repos, repoCount, repoCount)
+                    summary =
+                        if (repoCount > 0) {
+                            context.resources.getQuantityString(R.plurals.num_repos, repoCount, repoCount)
+                        } else {
+                            context.getString(R.string.paper_ink_no_repo_configured)
+                        }
 
                     onClick { router.pushController(RepoController().withFadeTransaction()) }
                 }

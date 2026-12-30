@@ -32,20 +32,28 @@ class BackupCreatorJob(
 ) : CoroutineWorker(context, workerParams) {
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val preferences = Injekt.get<PreferencesHelper>()
+        val isAutoBackup = inputData.getBoolean(IS_AUTO_BACKUP_KEY, true)
+        if (!BackupPreferencePolicy.localBackupAllowed(isAutoBackup, preferences.backupInterval().get())) {
+            return@withContext Result.success()
+        }
         val notifier = BackupNotifier(context.localeContext)
         val uri =
             inputData.getString(LOCATION_URI_KEY)?.let { Uri.parse(it) }
                 ?: preferences.backupsDirectory().get().toUri()
         val flags = inputData.getInt(BACKUP_FLAGS_KEY, BackupConst.BACKUP_ALL)
-        val isAutoBackup = inputData.getBoolean(IS_AUTO_BACKUP_KEY, true)
 
         notifier.showBackupProgress()
         try {
             val location = BackupOperationGate.database.withLock {
                 ensureActive()
+                // An automatic backup may have been waiting behind a restore or manual backup.
+                if (!BackupPreferencePolicy.localBackupAllowed(isAutoBackup, preferences.backupInterval().get())) {
+                    return@withLock null
+                }
                 BackupCreator(context).createBackup(uri, flags, isAutoBackup)
             }
             ensureActive()
+            if (location == null) return@withContext Result.success()
             if (!isAutoBackup) notifier.showBackupComplete(UniFile.fromUri(context, location.toUri()))
             // A local (possibly partial) export never becomes a cloud snapshot.
             Result.success()

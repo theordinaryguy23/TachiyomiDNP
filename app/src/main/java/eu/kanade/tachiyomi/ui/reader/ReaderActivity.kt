@@ -7,7 +7,6 @@ import android.app.assist.AssistContent
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.content.ComponentCallbacks2
 import android.animation.ValueAnimator
 import android.content.res.ColorStateList
 import android.content.res.Configuration
@@ -145,6 +144,7 @@ import eu.kanade.tachiyomi.widget.doOnStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
@@ -152,7 +152,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -511,7 +510,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        if (ReaderMemoryPressure.shouldClearImageCache(level)) {
             // Clear Coil memory cache when system is low on memory
             coil.Coil.imageLoader(this).memoryCache?.clear()
         }
@@ -1800,9 +1799,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      * Called from the viewer when the given [chapter] should be preloaded. It should be called when
      * the viewer is reaching the beginning or end of a chapter or the transition page is active.
      */
-    fun requestPreloadChapter(chapter: ReaderChapter) {
+    fun requestPreloadChapter(chapter: ReaderChapter, explicitRetry: Boolean = false) {
         lifecycleScope.launch {
-            viewModel.preloadChapter(chapter)
+            viewModel.preloadChapter(chapter, explicitRetry)
         }
     }
 
@@ -2137,12 +2136,29 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
             preferences.keepScreenOn().asImmediateFlowIn(scope) { setKeepScreenOn(it) }
 
-            preferences.customBrightness().asImmediateFlowIn(scope) { setCustomBrightness(it) }
+            scope.launch {
+                observeReaderVisualPreference(
+                    enabled = preferences.customBrightness().asFlow(),
+                    values = preferences.customBrightnessValue().asFlow(),
+                    isEnabled = { preferences.customBrightness().get() },
+                    currentValue = { preferences.customBrightnessValue().get() },
+                    apply = ::setCustomBrightnessValue,
+                    disable = { setCustomBrightnessValue(0) },
+                )
+            }
 
-            preferences.colorFilter().asImmediateFlowIn(scope) { setColorFilter(it) }
-
-            preferences.colorFilterMode().asImmediateFlowIn(scope) {
-                setColorFilter(preferences.colorFilter().get())
+            scope.launch {
+                observeReaderVisualPreference(
+                    enabled = preferences.colorFilter().asFlow(),
+                    values = combine(
+                        preferences.colorFilterValue().asFlow(),
+                        preferences.colorFilterMode().asFlow(),
+                    ) { value, mode -> value to mode },
+                    isEnabled = { preferences.colorFilter().get() },
+                    currentValue = { preferences.colorFilterValue().get() to preferences.colorFilterMode().get() },
+                    apply = { (value, mode) -> setColorFilterValue(value, mode) },
+                    disable = { binding.colorOverlay.isVisible = false },
+                )
             }
 
             merge(preferences.grayscale().asFlow(), preferences.invertedColors().asFlow())
@@ -2206,38 +2222,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             } else {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-        }
-
-        /**
-         * Sets the custom brightness overlay according to [enabled].
-         */
-        private fun setCustomBrightness(enabled: Boolean) {
-            if (enabled) {
-                preferences
-                    .customBrightnessValue()
-                    .asFlow()
-                    .sample(100)
-                    .onEach { setCustomBrightnessValue(it) }
-                    .launchIn(scope)
-            } else {
-                setCustomBrightnessValue(0)
-            }
-        }
-
-        /**
-         * Sets the color filter overlay according to [enabled].
-         */
-        private fun setColorFilter(enabled: Boolean) {
-            if (enabled) {
-                preferences
-                    .colorFilterValue()
-                    .asFlow()
-                    .sample(100)
-                    .onEach { setColorFilterValue(it) }
-                    .launchIn(scope)
-            } else {
-                binding.colorOverlay.isVisible = false
             }
         }
 
@@ -2318,9 +2302,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         /**
          * Sets the color filter [value].
          */
-        private fun setColorFilterValue(value: Int) {
+        private fun setColorFilterValue(value: Int, mode: Int) {
             binding.colorOverlay.isVisible = true
-            binding.colorOverlay.setFilterColor(value, preferences.colorFilterMode().get())
+            binding.colorOverlay.setFilterColor(value, mode)
         }
 
         private fun setLayerPaint(

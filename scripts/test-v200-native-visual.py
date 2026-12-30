@@ -41,6 +41,17 @@ class VisualTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             native.marker_variant_map([(63,130,88),(58,130,90)])
 
+    def test_repo_policy_preference_preserves_exact_explicit_set(self):
+        policy=load("extension-repo-policy-smoke")
+        unset=ET.fromstring('<map><boolean name="other" value="true"/></map>')
+        self.assertEqual(policy.preference_repos(unset),[])
+        explicit=ET.fromstring('<map><set name="extension_repos"><string>https://example.invalid/qa-extension-repo</string></set></map>')
+        self.assertEqual(policy.preference_repos(explicit),[policy.SYNTHETIC])
+        with self.assertRaises(AssertionError):
+            policy.preference_repos(ET.fromstring('<map><string name="extension_repos">bad</string></map>'))
+        with self.assertRaises(AssertionError):
+            policy.preference_repos(ET.fromstring('<map><set name="extension_repos"/><set name="extension_repos"/></map>'))
+
     def test_generated_page_marker_is_unique(self):
         self.assertEqual(fixture.PAGE_MARKER,native.EXPECTED_RESUME_MARKER)
         self.assertEqual(len(set(native.MARKERS)),9)

@@ -73,7 +73,11 @@ When reporting bugs, please include:
 - Search existing issues first
 - Describe the feature clearly with use cases
 - Explain why it would benefit users
-- Consider if it aligns with TachiyomiJ2K's philosophy
+- Consider if it aligns with TachiyomiDNP's focus: a free, ad-free, privacy-conscious, maintainable Android reader.
+
+## Extension repository policy
+
+Do not bundle or automatically add third-party extension repositories. Keep repository choices user-configured, preserve existing explicit choices, and retain upstream copyright, license and attribution notices.
 
 ## License
 
