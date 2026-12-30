@@ -7,6 +7,7 @@ candidate="${2:?Usage: android-upgrade-smoke.sh baseline.apk candidate.apk debug
 mode="${3:?Specify debug, release, or visual}"
 [[ "$mode" == debug || "$mode" == release || "$mode" == visual ]] || { echo 'Invalid smoke mode' >&2; exit 2; }
 [[ -s "$baseline" && -s "$candidate" ]] || { echo 'Both APK files are required' >&2; exit 2; }
+[[ "${GITHUB_ACTIONS:-}" == true ]] || { echo 'Upgrade smoke is CI-only' >&2; exit 2; }
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 candidate_code="$(sed -nE 's/^ *const val versionCode = ([0-9]+)$/\1/p' "$repo/buildSrc/src/main/kotlin/Dependencies.kt")"
 package='eu.kanade.tachiyomi.dnp'
@@ -77,6 +78,26 @@ verify_version() {
     grep -Eq "versionCode=$version_code([[:space:]]|$)" <<< "$dump"
 }
 
+# On API 35, an unanswered first-run notification prompt can outlive an
+# app force-stop: am start may then return GrantPermissionsActivity, not
+# our process. This is a controlled fixture permission, not an app change
+# or a system installer approval. The visual/data/OTA journey is tested
+# after a deterministic ordinary notifications-permitted setup.
+notification_permission() {
+    local expected="$1" dump
+    dump="$(adb shell dumpsys package "$package")"
+    grep -Eq "android\\.permission\\.POST_NOTIFICATIONS: granted=$expected([,[:space:]]|$)" <<< "$dump" || {
+        echo "Unexpected notifications grant state (want $expected)" >&2
+        return 1
+    }
+}
+
+grant_fixture_notifications() {
+    adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
+    notification_permission true
+    echo 'PASS: disposable emulator notification fixture granted'
+}
+
 launch() {
     local phase="$1"
     adb logcat -b crash -c
@@ -95,6 +116,7 @@ launch() {
 }
 
 install "$baseline"
+grant_fixture_notifications
 # The debug/visual comparator remains 1.9.9 for continuity. Signed upgrades
 # start from the latest published 2.0.0 (code 129), never an older substitute.
 if [[ "$mode" == release ]]; then verify_version 129; else verify_version 128; fi
@@ -160,6 +182,7 @@ fi
 # No uninstall, clear-data, or downgrade flag: this must be an in-place upgrade.
 install "$candidate"
 verify_version "$candidate_code"
+notification_permission true
 launch candidate
 if [[ "$mode" == visual ]]; then
     adb shell appops set "$package" MANAGE_EXTERNAL_STORAGE allow
@@ -223,7 +246,18 @@ if [[ "$mode" == debug ]]; then
     fi
     install "$candidate"
     verify_version "$candidate_code"
+    grant_fixture_notifications
     launch repo-fresh
     python3 "$repo/scripts/extension-repo-policy-smoke.py" --mode fresh --output "$logs/repo-fresh" | tee "$logs/repo-fresh.log"
+    # Also assert the app survives a denied notification permission; mark
+    # this isolated fresh-install fixture as a settled user denial so the
+    # asynchronous OS prompt cannot obscure the app launch assertion.
+    adb shell am force-stop "$package"
+    adb shell pm revoke "$package" android.permission.POST_NOTIFICATIONS
+    adb shell pm set-permission-flags "$package" android.permission.POST_NOTIFICATIONS user-set user-fixed
+    notification_permission false
+    launch repo-fresh-notifications-denied
+    notification_permission false
+    echo 'PASS: fresh app launched with notifications denied'
 fi
 printf 'PASS: %s baseline and candidate launched after in-place Android 35 upgrade.\n' "$mode"
