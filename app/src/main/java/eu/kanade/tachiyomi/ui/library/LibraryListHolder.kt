@@ -70,7 +70,7 @@ class LibraryListHolder(
             width = 48.dpToPx
             height = 68.dpToPx
         }
-        binding.card.radius = 8.dpToPx.toFloat()
+        binding.card.radius = 4.dpToPx.toFloat()
         binding.coverThumbnail.updateLayoutParams<ViewGroup.MarginLayoutParams> {
             width = 48.dpToPx
             height = 68.dpToPx

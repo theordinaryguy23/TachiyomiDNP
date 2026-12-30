@@ -42,6 +42,18 @@ class LibraryGridHolder(
     private val binding = MangaGridItemBinding.bind(view)
 
     init {
+        binding.card.radius = 4.dpToPx.toFloat()
+        binding.card.updateLayoutParams<ConstraintLayout.LayoutParams> {
+            marginStart = 4.dpToPx
+            marginEnd = 4.dpToPx
+            topMargin = 4.dpToPx
+        }
+        binding.textLayout.updateLayoutParams<ConstraintLayout.LayoutParams> {
+            marginStart = 4.dpToPx
+            marginEnd = 4.dpToPx
+        }
+        binding.title.textSize = 13f
+        binding.subtitle.textSize = 12f
         binding.playLayout.contentDescription = itemView.context.getString(R.string.start_reading)
         binding.playButton.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         binding.playLayout.setOnClickListener { playButtonClicked() }
@@ -218,9 +230,9 @@ fun MangaGridItemBinding.setBGAndFG(libraryLayout: Int) {
         }
     val others =
         if (libraryLayout == LibraryItem.LAYOUT_COMPACT_GRID) {
-            4.dpToPx
+            3.dpToPx
         } else {
-            5.dpToPx
+            4.dpToPx
         }
     (constraintLayout.background as? RippleDrawable)?.apply {
         for (i in 0 until numberOfLayers) {

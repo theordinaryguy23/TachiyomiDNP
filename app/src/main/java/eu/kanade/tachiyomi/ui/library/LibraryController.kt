@@ -1052,14 +1052,14 @@ open class LibraryController(
             if (libraryLayout == LibraryItem.LAYOUT_LIST) {
                 spanCount = 1
                 updatePaddingRelative(
-                    start = 8.dpToPx,
-                    end = 8.dpToPx,
+                    start = 12.dpToPx,
+                    end = 12.dpToPx,
                 )
             } else {
                 setGridSize(preferences)
                 updatePaddingRelative(
-                    start = 10.dpToPx,
-                    end = 10.dpToPx,
+                    start = 12.dpToPx,
+                    end = 12.dpToPx,
                 )
             }
             (manager as? GridLayoutManager)?.spanSizeLookup =

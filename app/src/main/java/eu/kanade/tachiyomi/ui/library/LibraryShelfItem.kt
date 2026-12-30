@@ -58,7 +58,6 @@ internal class LibraryShelfItem : AbstractFlexibleItem<LibraryShelfItem.Holder>(
 
         init {
             ViewCompat.setAccessibilityHeading(binding.resumeHeading, true)
-            ViewCompat.setAccessibilityHeading(binding.shelfHeading, true)
             choices.forEach { (shelf, chip) ->
                 chip.setOnClickListener {
                     binding.shelfGroup.check(chip.id)
@@ -79,10 +78,20 @@ internal class LibraryShelfItem : AbstractFlexibleItem<LibraryShelfItem.Holder>(
             binding.resumeCover.loadManga(entry.manga)
             binding.resumeTitle.text = entry.manga.title
             binding.resumeChapter.text = entry.chapter.name
-            binding.resumePage.text = context.getString(
-                R.string.paper_ink_resume_page,
-                entry.chapter.last_page_read.coerceAtLeast(0) + 1,
-            )
+            val position = LibraryResumeProgress.from(entry.chapter.last_page_read, entry.chapter.pages_left)
+            binding.resumeProgress.isVisible = position != null
+            if (position != null) {
+                binding.resumeProgress.max = position.totalPages
+                binding.resumeProgress.progress = position.page
+                binding.resumePage.text = context.getString(
+                    R.string.paper_ink_resume_page_total, position.page, position.totalPages,
+                )
+            } else {
+                binding.resumePage.text = context.getString(
+                    R.string.paper_ink_resume_page,
+                    entry.chapter.last_page_read.coerceIn(0, Int.MAX_VALUE - 1) + 1,
+                )
+            }
             binding.resumeButton.contentDescription = context.getString(
                 R.string.paper_ink_resume_description,
                 entry.manga.title,
