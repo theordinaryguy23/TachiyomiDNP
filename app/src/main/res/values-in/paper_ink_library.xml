@@ -3,6 +3,7 @@
     <string name="paper_ink_continue_reading">Lanjutkan membaca</string>
     <string name="paper_ink_resume">Lanjutkan</string>
     <string name="paper_ink_resume_page">Halaman tersimpan %1$d</string>
+    <string name="paper_ink_resume_page_total">Halaman %1$d dari %2$d</string>
     <string name="paper_ink_resume_description">Lanjutkan %1$s, %2$s</string>
     <string name="paper_ink_resume_unavailable">Posisi baca tidak tersedia lagi. Pilih bab dari pustaka.</string>
     <string name="paper_ink_shelves">Rak pintar</string>
