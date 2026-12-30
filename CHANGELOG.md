@@ -10,6 +10,7 @@
 - Compact native toolbar headings and a less obtrusive category jumper reclaim vertical space for cover content. EN/ID labels, touch targets, contrast and semantic accessibility improvements. No database schema migration, desktop port, or Koma changes.
 
 ### Reliability
+- Remove the redundant secondary overflow menu on Browse; the main More menu remains available, and Source Health Center stays directly accessible in the Browse actions header.
 - Fix local manga details and chapter loading: the local source uses its native suspend readers rather than unsupported legacy extension methods; cancellation and fetch flags are retained.
 
 ### Backend reliability and efficiency

@@ -16,11 +16,6 @@
         app:showAsAction="ifRoom"/>
 
     <item
-        android:id="@+id/action_source_health"
-        android:title="@string/source_health_title"
-        app:showAsAction="never" />
-
-    <item
         android:id="@+id/action_more"
         android:icon="@drawable/ic_more_vert_24dp"
         android:title="@string/more"
