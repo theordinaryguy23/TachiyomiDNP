@@ -35,7 +35,10 @@ def compare(root):
             summary["pairs"].append({"case":case,"screen":screen,"actual_px":a["pixels"],
                 "baseline_sha256":a["png_sha256"],"candidate_sha256":b["png_sha256"],
                 "baseline_accessibility":a["accessibility"],"candidate_accessibility":b["accessibility"]})
-            label={"baseline": "baseline (known LocalSource error)" if screen=="manga-detail" and base_status!="loaded" else "baseline", "candidate":"candidate"}
+            base_label="baseline (known LocalSource error)" if screen=="manga-detail" and base_status!="loaded" else "baseline"
+            if screen.startswith("reader-") and not manifests[0].get("resume_fixture_marker_observed"):
+                base_label="baseline (different chapter/page; UI comparison only)"
+            label={"baseline":base_label, "candidate":"candidate"}
             links=[f'<figure><figcaption>{label[p]}</figcaption><img src="{p}/{case}/{screen}.png" loading="lazy"></figure>'
                    for p in ("baseline","candidate")]
             sections.append(f"<h3>{html.escape(screen)}</h3><section>{''.join(links)}</section>")
@@ -44,7 +47,9 @@ def compare(root):
             summary.setdefault("reader_entry",{})[case]=[m["reader_entry"] for m in manifests]
             assert manifests[1]["resume_fixture_marker_observed"], "Candidate did not prove seeded resume page"
             summary.setdefault("resume",{})[case]={"baseline":manifests[0]["resume_fixture_marker_observed"],
-                                                   "candidate":manifests[1]["resume_fixture_marker_observed"]}
+                                                   "candidate":manifests[1]["resume_fixture_marker_observed"],
+                                                   "reader_content_matched":manifests[0]["resume_fixture_marker_observed"],
+                                                   "note":"Different chapter/page, UI-only comparison" if not manifests[0]["resume_fixture_marker_observed"] else "Matched expected synthetic page"}
         if case=="normal-light":
             a,b=[m["performance"] for m in manifests]
             summary["performance"]={"baseline":a,"candidate":b}

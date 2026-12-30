@@ -27,6 +27,20 @@ class VisualTest(unittest.TestCase):
         self.assertEqual(count[color],300)
         self.assertEqual(native.marker_counts(data,[(0,0,0)])[(0,0,0)],0)
 
+    def test_exact_rgb565_markers_are_unique_and_observed(self):
+        variants=native.marker_variant_map(native.MARKERS)
+        self.assertEqual(native.rgb565_roundtrip(native.MARKERS[4]),(58,130,90))
+        self.assertEqual(native.rgb565_roundtrip(native.MARKERS[6]),(74,142,74))
+        self.assertEqual(len(set(variants.values())),9)
+        for color in native.MARKERS:
+            rendered=native.rgb565_roundtrip(color)
+            data=fixture.png_bytes(30,30,lambda x,y:rendered)
+            counts=native.marker_counts(data)
+            self.assertEqual(counts[color],100)
+            self.assertEqual(sum(counts.values()),100)
+        with self.assertRaises(ValueError):
+            native.marker_variant_map([(63,130,88),(58,130,90)])
+
     def test_generated_page_marker_is_unique(self):
         self.assertEqual(fixture.PAGE_MARKER,native.EXPECTED_RESUME_MARKER)
         self.assertEqual(len(set(native.MARKERS)),9)

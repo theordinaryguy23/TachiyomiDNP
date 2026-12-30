@@ -192,6 +192,23 @@ def paeth(a, b, c):
     return a if pa <= pb and pa <= pc else b if pb <= pc else c
 
 
+def rgb565_roundtrip(color):
+    # Actual Android reader screenshots use RGB565-decoded page bitmaps.
+    # Expand exact encoded bit values to 8-bit channels; no fuzzy tolerance.
+    return tuple(round((c >> shift) * 255 / max_value)
+                 for c,shift,max_value in zip(color,(3,2,3),(31,63,31)))
+
+
+def marker_variant_map(colors):
+    variants={}
+    for color in colors:
+        for variant in (color,rgb565_roundtrip(color)):
+            if variant in variants and variants[variant]!=color:
+                raise ValueError("Ambiguous page marker under RGB565")
+            variants[variant]=color
+    return variants
+
+
 def marker_counts(png, colors=MARKERS):
     """Read native 8-bit RGB/RGBA screenshot scanlines (no imaging dependency)."""
     width, height = png_dimensions(png)
@@ -215,7 +232,7 @@ def marker_counts(png, colors=MARKERS):
         raise ValueError("Malformed screenshot rows")
     prev = bytearray(stride)
     counts = Counter()
-    targets = set(colors)
+    targets = marker_variant_map(colors)
     # Native screenshots are lossless; sample every third pixel and row, but
     # reconstruct each scanline to handle arbitrary PNG filter algorithms.
     for y in range(height):
@@ -235,7 +252,7 @@ def marker_counts(png, colors=MARKERS):
             for x in range(0, stride, bpp * 3):
                 color = tuple(row[x:x+3])
                 if color in targets:
-                    counts[color] += 1
+                    counts[targets[color]] += 1
         prev = row
     return counts
 
