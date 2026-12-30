@@ -506,19 +506,64 @@ def open_fixture_detail(output, width, height):
     return await_ui(detail,"detail",output,timeout=10)
 
 
+def reader_visible(root):
+    return READER in foreground() and nodes(root,resources=("reader_layout","viewer_container"))
+
+
+def baseline_history_reader(output):
+    # Existing user-facing app history shortcut, not an injected Reader
+    # intent. The historical row is still an actual UI tap.
+    adb("shell","am","start","-W","-a","eu.kanade.tachiyomi.SHOW_RECENTLY_READ","-n",MAIN)
+    def row_title(root):
+        for node in nodes(root,resources=("recent_manga_layout",)):
+            titles=nodes(node,resources=("title",),texts=(TITLE,))
+            if titles:
+                return titles[0]
+        return None
+    r=await_ui(lambda t: row_title(t) is not None,"baseline-history-title",output)
+    time.sleep(1)
+    r=ui()
+    action=row_title(r)
+    if action is None:
+        raise AssertionError("Baseline history title no longer visible")
+    ET.ElementTree(r).write(output/"baseline-history-reader-entry.xml",encoding="utf-8")
+    (output/"baseline-history-reader-entry.png").write_bytes(adb("exec-out","screencap","-p",binary=True))
+    tap(action)
+    return loaded_reader_page(output,"baseline-history-reader",require_resume=False)
+
+
 def baseline_read_from_library(output, width, height):
     # 1.9.9's actual LocalSource composite error was observed and captured
-    # on this detail screen. Its real card Start Reading action avoids that
-    # detail path and lets the comparator still show genuine reader pages.
+    # on this detail screen. Try its real card Start Reading button, not the
+    # unclickable text child. A stable fresh tree avoids transition races.
     adb("shell","input","keyevent","4")
-    r=await_ui(lambda t: actual_manga_card(t) is not None,"baseline-library-reader-entry",output)
-    card=actual_manga_card(r)
-    buttons=nodes(card,resources=("play_layout","play_button"))
-    action=next((n for n in buttons if n.get("clickable")=="true"),None)
-    if action is None:
-        raise AssertionError("Baseline fixture card Start Reading action absent")
-    tap(action)
-    return loaded_reader_page(output,"baseline-grid-reader",require_resume=False)
+    for attempt in range(2):
+        r=await_ui(lambda t: actual_manga_card(t) is not None,"baseline-library-reader-entry",output)
+        time.sleep(1.3)
+        r=ui()
+        card=actual_manga_card(r)
+        if card is None:
+            continue
+        parents=nodes(card,resources=("play_layout",))
+        icons=nodes(card,resources=("play_button",),texts=("Start reading",))
+        action=next((n for n in parents if n.get("clickable")=="true"),None)
+        if action is None or not icons:
+            raise AssertionError("Baseline fixture card Start Reading action absent")
+        ET.ElementTree(r).write(output/f"baseline-grid-entry-{attempt}.xml",encoding="utf-8")
+        (output/f"baseline-grid-entry-{attempt}.png").write_bytes(adb("exec-out","screencap","-p",binary=True))
+        tap(icons[0])
+        try:
+            await_ui(reader_visible,f"baseline-grid-reader-open-{attempt}",output,timeout=10)
+            return loaded_reader_page(output,"baseline-grid-reader",require_resume=False), "baseline real grid Start Reading (detail unavailable)"
+        except AssertionError:
+            # A real reader launch that cannot display the page remains a
+            # failure, rather than silently substituting another route.
+            if READER in foreground():
+                raise
+            if not nodes(ui(),resources=("library_layout","library_grid_recycler")):
+                raise
+    print("OBSERVED baseline grid Start Reading did not open Reader after two actual taps; using actual history row")
+    return baseline_history_reader(output), "baseline real History row (detail and grid reader unavailable)"
 
 
 def run_case(output, phase, label, width, height, density, font, night, full):
@@ -561,8 +606,7 @@ def run_case(output, phase, label, width, height, density, font, night, full):
     capture(output,"manga-detail",r,width,height,density,report)
     if full:
         if baseline_error:
-            report["reader_entry"]="baseline real grid Start Reading (detail unavailable)"
-            r=baseline_read_from_library(output,width,height)
+            r,report["reader_entry"]=baseline_read_from_library(output,width,height)
         else:
             report["reader_entry"]="real manga detail Start/Resume"
             # Candidate must actually use its detail CTA, not a grid shortcut.
@@ -591,8 +635,9 @@ def run_case(output, phase, label, width, height, density, font, night, full):
         capture(output,"reader-controls",r,width,height,density,report,read_marker=True)
         adb("shell","input","keyevent","4")
         if baseline_error:
-            await_ui(lambda root: nodes(root,resources=("library_layout","library_grid_recycler")),
-                     "baseline-reader-back-to-library",output)
+            expected_back=("recents_layout","recents_frame_layout") if "History row" in report["reader_entry"] else ("library_layout","library_grid_recycler")
+            await_ui(lambda root: nodes(root,resources=expected_back),
+                     "baseline-reader-back-to-entry",output)
         else:
             await_ui(detail_header,"reader-back-to-details",output)
     launch_library()
