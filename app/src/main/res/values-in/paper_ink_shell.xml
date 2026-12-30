@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paper_ink_nav_activity">Aktivitas</string>
+    <string name="paper_ink_theme_light">Paper Terang</string>
+    <string name="paper_ink_theme_dark">Ink Gelap</string>
+    <string name="paper_ink_theme_selected">Dipilih</string>
+    <string name="paper_ink_theme_not_selected">Belum dipilih</string>
+    <string name="paper_ink_setting_personalize">Personalisasi</string>
+    <string name="paper_ink_setting_reading">Membaca &amp; koleksi</string>
+    <string name="paper_ink_setting_sources">Sumber &amp; pelacakan</string>
+    <string name="paper_ink_setting_data">Data &amp; privasi</string>
+    <string name="paper_ink_setting_app">Aplikasi &amp; alat</string>
+    <string name="paper_ink_setting_appearance">Tema, tampilan dan navigasi</string>
+    <string name="paper_ink_setting_general">Bahasa dan perilaku aplikasi</string>
+    <string name="paper_ink_setting_library">Atur, perbarui dan tampilkan koleksi</string>
+    <string name="paper_ink_setting_reader">Mode baca, kontrol dan gestur</string>
+    <string name="paper_ink_setting_downloads">Penyimpanan, bab offline dan unduhan</string>
+    <string name="paper_ink_setting_browse">Sumber, ekstensi dan penelusuran</string>
+    <string name="paper_ink_setting_tracking">Kelola layanan pelacakan progres baca</string>
+    <string name="paper_ink_setting_backup">Amankan koleksi dan pengaturan</string>
+    <string name="paper_ink_setting_security">Kunci aplikasi dan membaca secara privat</string>
+    <string name="paper_ink_setting_advanced">Pemeliharaan dan diagnostik</string>
+    <string name="paper_ink_setting_about">Versi, pembaruan dan kredit</string>
+    <string name="paper_ink_side_nav_info">Navigasi otomatis mengikuti lebar jendela. Gunakan bilah bawah pada tampilan sempit dan bilah samping pada tampilan lebar; pilihan manual tetap diutamakan.</string>
+</resources>

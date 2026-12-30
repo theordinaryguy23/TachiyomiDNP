@@ -12,6 +12,12 @@ enum class Themes(
     @StringRes val nameRes: Int,
     @StringRes altNameRes: Int? = null,
 ) {
+    PAPER_INK(
+        R.style.Theme_Tachiyomi_PaperInk,
+        AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,
+        R.string.paper_ink_theme_light,
+        R.string.paper_ink_theme_dark,
+    ),
     MONET(
         R.style.Theme_Tachiyomi_Monet,
         AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM,

@@ -12,13 +12,11 @@ import eu.kanade.tachiyomi.data.preference.asImmediateFlow
 import eu.kanade.tachiyomi.data.preference.asImmediateFlowIn
 import eu.kanade.tachiyomi.util.system.SideNavMode
 import eu.kanade.tachiyomi.util.system.appDelegateNightMode
-import eu.kanade.tachiyomi.util.system.dpToPx
 import eu.kanade.tachiyomi.util.system.getPrefTheme
 import eu.kanade.tachiyomi.util.system.isInNightMode
 import eu.kanade.tachiyomi.util.view.activityBinding
 import eu.kanade.tachiyomi.util.view.moveRecyclerViewUp
 import kotlinx.coroutines.flow.launchIn
-import kotlin.math.max
 import eu.kanade.tachiyomi.data.preference.PreferenceKeys as Keys
 
 class SettingsAppearanceController : SettingsController() {
@@ -40,7 +38,8 @@ class SettingsAppearanceController : SettingsController() {
                         titleRes = R.string.app_theme
                         lastScrollPostionLight = lastThemeXLight
                         lastScrollPostionDark = lastThemeXDark
-                        summary = context.getString(context.getPrefTheme(preferences).nameRes)
+                        val selected = context.getPrefTheme(preferences)
+                        summary = context.getString(if (context.isInNightMode()) selected.darkNameRes else selected.nameRes)
                         activity = this@SettingsAppearanceController.activity
                     }
 
@@ -142,10 +141,7 @@ class SettingsAppearanceController : SettingsController() {
                     entriesRes = arrayOf(R.string.top, R.string.center, R.string.bottom)
                     entryRange = 0..2
                     defaultValue = 1
-                    isVisible = max(
-                        context.resources.displayMetrics.widthPixels,
-                        context.resources.displayMetrics.heightPixels,
-                    ) >= 720.dpToPx
+                    isVisible = (context.resources.configuration.screenWidthDp >= 720)
                 }
 
                 intListPreference(activity) {
@@ -162,7 +158,7 @@ class SettingsAppearanceController : SettingsController() {
                     }
                 }
 
-                infoPreference(R.string.by_default_side_nav_info)
+                infoPreference(R.string.paper_ink_side_nav_info)
             }
         }
 

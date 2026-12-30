@@ -6,10 +6,10 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.content.res.Configuration.UI_MODE_NIGHT_NO
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
-import android.graphics.Color
 import android.util.AttributeSet
 import android.view.View
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.view.ViewCompat
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.preference.Preference
@@ -127,6 +127,7 @@ class ThemePreference
 
             binding.themeRecycler.adapter = fastAdapterLight
 
+            binding.themeRecycler.clearOnScrollListeners()
             binding.themeRecycler.addOnScrollListener(
                 object : RecyclerView.OnScrollListener() {
                     override fun onScrolled(
@@ -146,6 +147,7 @@ class ThemePreference
 
             binding.themeRecyclerDark.adapter = fastAdapterDark
 
+            binding.themeRecyclerDark.clearOnScrollListeners()
             binding.themeRecyclerDark.addOnScrollListener(
                 object : RecyclerView.OnScrollListener() {
                     override fun onScrolled(
@@ -249,6 +251,12 @@ class ThemePreference
                         },
                     )
 
+                    binding.root.isSelected = item.isSelected
+                    binding.root.contentDescription = binding.themeNameText.text
+                    ViewCompat.setStateDescription(
+                        binding.root,
+                        context.getString(if (item.isSelected) R.string.paper_ink_theme_selected else R.string.paper_ink_theme_not_selected),
+                    )
                     binding.checkbox.isVisible = item.isSelected
                     binding.themeSelected.isInvisible = !item.isSelected
 
@@ -266,6 +274,9 @@ class ThemePreference
                     configuration.uiMode = if (item.isDarkTheme) UI_MODE_NIGHT_YES else UI_MODE_NIGHT_NO
                     val themeContext = context.createConfigurationContext(configuration)
                     themeContext.setTheme(item.theme.styleRes)
+                    if (item.isDarkTheme && preferences.themeDarkAmoled().get()) {
+                        themeContext.theme.applyStyle(R.style.ThemeOverlay_Tachiyomi_Amoled, true)
+                    }
                     val primaryText = themeContext.getResourceColor(android.R.attr.textColorPrimary)
                     val secondaryText = themeContext.getResourceColor(android.R.attr.textColorSecondary)
                     val background = themeContext.getResourceColor(R.attr.background)
@@ -289,9 +300,6 @@ class ThemePreference
                     binding.themeItem3.imageTintList =
                         ColorStateList.valueOf(inactiveTab)
                     binding.themeLayout.setBackgroundColor(background)
-                    if (item.isDarkTheme && preferences.themeDarkAmoled().get()) {
-                        binding.themeLayout.setBackgroundColor(Color.BLACK)
-                    }
                 }
 
                 override fun unbindView(item: ThemeItem) {

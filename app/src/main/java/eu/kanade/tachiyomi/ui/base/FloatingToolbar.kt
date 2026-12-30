@@ -8,7 +8,6 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.widget.SearchView
-import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import com.google.android.material.textview.MaterialTextView
@@ -22,8 +21,8 @@ class FloatingToolbar
         context: Context,
         attrs: AttributeSet? = null,
     ) : BaseToolbar(context, attrs) {
-        private val actionColorAlpha = ColorUtils.setAlphaComponent(context.getResourceColor(R.attr.actionBarTintColor), 200)
-        private val actionColorAlphaSecondary = ColorUtils.setAlphaComponent(context.getResourceColor(R.attr.actionBarTintColor), 150)
+        private val actionColorAlpha = context.getResourceColor(R.attr.actionBarTintColor)
+        private val actionColorAlphaSecondary = context.getResourceColor(android.R.attr.textColorSecondary)
 
         private lateinit var toolbarsubTitle: TextView
         private lateinit var cardIncogImage: ImageView

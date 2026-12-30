@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Paper & Ink semantic role tokens; paired values-night keeps one mapping. -->
+    <color name="paper_ink_surface">#F7F5F0</color>
+    <color name="paper_ink_on_surface">#202124</color>
+    <color name="paper_ink_on_surface_variant">#535962</color>
+    <color name="paper_ink_primary">#315F91</color>
+    <color name="paper_ink_on_primary">#FFFFFF</color>
+    <color name="paper_ink_primary_container">#D5E5FA</color>
+    <color name="paper_ink_on_primary_container">#173C69</color>
+    <color name="paper_ink_secondary">#315F91</color>
+    <color name="paper_ink_on_secondary">#FFFFFF</color>
+    <color name="paper_ink_secondary_container">#DFE7F2</color>
+    <color name="paper_ink_on_secondary_container">#254666</color>
+    <color name="paper_ink_tertiary">#356748</color>
+    <color name="paper_ink_on_tertiary">#FFFFFF</color>
+    <color name="paper_ink_tertiary_container">#D5E8D7</color>
+    <color name="paper_ink_on_tertiary_container">#20472E</color>
+    <color name="paper_ink_surface_variant">#E6E3DD</color>
+    <color name="paper_ink_surface_dim">#DDDAD4</color>
+    <color name="paper_ink_surface_bright">#F7F5F0</color>
+    <color name="paper_ink_surface_container_lowest">#FFFDFA</color>
+    <color name="paper_ink_surface_container_low">#F1EEE8</color>
+    <color name="paper_ink_surface_container">#ECE9E2</color>
+    <color name="paper_ink_surface_container_high">#E6E3DC</color>
+    <color name="paper_ink_surface_container_highest">#DCD9D2</color>
+    <color name="paper_ink_outline">#787B80</color>
+    <color name="paper_ink_outline_variant">#C7C6C2</color>
+    <color name="paper_ink_inverse_surface">#2C3035</color>
+    <color name="paper_ink_inverse_on_surface">#F6F4EF</color>
+    <color name="paper_ink_inverse_primary">#9FC6F6</color>
+    <color name="paper_ink_error">#A52828</color>
+    <color name="paper_ink_on_error">#FFFFFF</color>
+    <color name="paper_ink_error_container">#FADDD9</color>
+    <color name="paper_ink_on_error_container">#711515</color>
+    <color name="paper_ink_ripple">#1F315F91</color>
+    <color name="paper_ink_highlight">#23315F91</color>
+    <color name="paper_ink_secondary_variant">#254666</color>
+</resources>

@@ -96,6 +96,14 @@
         <item name="colorPrimaryVariant">@color/md_black_1000</item>
         <item name="background">@color/md_black_1000</item>
         <item name="readerBackground">@color/md_black_1000</item>
+        <item name="colorSurfaceDim">@color/md_black_1000</item>
+        <item name="colorSurfaceBright">@color/md_black_1000</item>
+        <item name="colorSurfaceVariant">@color/md_black_1000</item>
+        <item name="colorSurfaceContainerLowest">@color/md_black_1000</item>
+        <item name="colorSurfaceContainerLow">@color/md_black_1000</item>
+        <item name="colorSurfaceContainer">@color/md_black_1000</item>
+        <item name="colorSurfaceContainerHigh">@color/md_black_1000</item>
+        <item name="colorSurfaceContainerHighest">@color/md_black_1000</item>
     </style>
 
     <style name="Theme.Tachiyomi.FlatLime">

@@ -8,11 +8,11 @@
     <item
         android:id="@+id/nav_recents"
         android:icon="@drawable/ic_recents_selector_24dp"
-        android:title="@string/recents" >
+        android:title="@string/paper_ink_nav_activity" >
     </item>
     <item
     android:id="@+id/nav_recents_group"
-    android:title="@string/recents" >
+    android:title="@string/paper_ink_nav_activity" >
     <menu
         android:id="@+id/recents_menu_group"
         android:visible="false">
