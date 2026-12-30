@@ -290,6 +290,28 @@ jobs:
             app/build/outputs/apk/standard/release/SHA256SUMS
           if-no-files-found: error
 
+      - name: Stage verified ARM64-only signed candidate
+        run: |
+          set -euo pipefail
+          version="$(sed -nE 's/^ *const val versionName = "([^"]+)"$/\1/p' buildSrc/src/main/kotlin/Dependencies.kt)"
+          filename="TachiyomiDNP-$version-release-arm64-v8a.apk"
+          release_dir="app/build/outputs/apk/standard/release"
+          target="$RUNNER_TEMP/signed-arm64-candidate"
+          mkdir -p "$target"
+          cp "$release_dir/$filename" "$target/$filename"
+          awk -v filename="$filename" '$2 == filename {print}' "$release_dir/SHA256SUMS" > "$target/SHA256SUMS"
+          test "$(wc -l < "$target/SHA256SUMS")" = 1
+          (cd "$target" && sha256sum --check SHA256SUMS)
+
+      - name: Upload verified ARM64-only Android candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed-android-arm64-candidate
+          path: |
+            ${{ runner.temp }}/signed-arm64-candidate/*.apk
+            ${{ runner.temp }}/signed-arm64-candidate/SHA256SUMS
+          if-no-files-found: error
+
   signed-upgrade-smoke:
     needs: signed-candidate
     runs-on: ubuntu-latest

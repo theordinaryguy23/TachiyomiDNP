@@ -50,6 +50,12 @@ class VisualTest(unittest.TestCase):
         self.assertEqual(len(native.real_grid_title(root)),1)
         self.assertTrue(native.real_grid_title(root)[0].get("resource-id").endswith("/title"))
 
+    def test_notification_permission_only_declines_exact_app_prompt(self):
+        r=ET.fromstring('<hierarchy><node package="com.google.android.permissioncontroller" resource-id="com.google.android.permissioncontroller:id/permission_message" text="Allow TachiyomiDNP to send you notifications?"/><node package="com.google.android.permissioncontroller" resource-id="com.google.android.permissioncontroller:id/permission_deny_button" clickable="true" bounds="[0,0][96,96]"/></hierarchy>')
+        self.assertTrue(native.notification_deny_control(r).get("resource-id").endswith("permission_deny_button"))
+        r.find("node[@text]").set("text","Allow TachiyomiDNP to access your photos?")
+        self.assertIsNone(native.notification_deny_control(r))
+
     def test_baseline_error_requires_exact_observed_screen(self):
         r=ET.fromstring('<hierarchy><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/manga_frame_layout" bounds="[0,0][96,96]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/toolbar_title" text="A Paper Garden" bounds="[0,0][96,96]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/snackbar_text" text="Not used" bounds="[0,0][96,96]"/></hierarchy>')
         self.assertTrue(native.baseline_local_error(r))
