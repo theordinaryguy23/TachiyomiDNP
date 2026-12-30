@@ -135,7 +135,7 @@ class AboutController : SettingsController() {
                 preference {
                     key = "pref_about_support_development"
                     titleRes = R.string.paper_ink_support_development
-                    summaryRes = R.string.paper_ink_support_development_summary
+                    summary = context.getString(R.string.paper_ink_support_development_summary)
                     onClick { openInBrowser("https://ko-fi.com/theordinaryguy23") }
                 }
                 preference {
