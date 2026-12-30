@@ -95,7 +95,7 @@ launch() {
 }
 
 install "$baseline"
-verify_version 126
+verify_version 127
 launch baseline
 adb shell am force-stop "$package"
 if [[ "$mode" == debug ]]; then
@@ -143,5 +143,33 @@ if [[ "$mode" == debug ]]; then
     python3 "$repo/scripts/upgrade-library-fixture.py" verify "$logs/candidate-readback.db" | tee "$logs/fixture-after.log"
     launch candidate-settings-ui
     python3 "$repo/scripts/settings-search-ui-smoke.py" --output "$logs/settings-search" | tee "$logs/settings-search.log"
+    instrumentation="${4:?debug OTA instrumentation APK required}"
+    next_apk="${5:?debug next-version OTA APK required}"
+    [[ -s "$instrumentation" && -s "$next_apk" ]]
+    # Only emulator: grant ordinary app notification/source-install capabilities so the
+    # actual explicit Android confirmation UI can be exercised, not bypassed.
+    adb shell pm grant "$package" android.permission.POST_NOTIFICATIONS
+    adb shell appops set "$package" REQUEST_INSTALL_PACKAGES allow
+    adb install --no-streaming -r -t "$instrumentation" | tee "$logs/instrumentation-install.log"
+    grep -q Success "$logs/instrumentation-install.log"
+    adb shell am force-stop "$package"
+    adb shell -T "run-as $package sh -c 'umask 077; mkdir -p cache/app_updates; cat > cache/app_updates/update-ci-fixture.apk'" <"$next_apk"
+    expected_next="$(sha256sum "$next_apk" | cut -d' ' -f1)"
+    actual_next="$(adb shell run-as "$package" sha256sum cache/app_updates/update-ci-fixture.apk | cut -d' ' -f1)"
+    [[ "$expected_next" == "$actual_next" ]]
+    adb shell am instrument -w -e class eu.kanade.tachiyomi.data.updater.OtaInstallSmokeTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$logs/ota-instrumentation.log"
+    grep -F 'OK (1 test)' "$logs/ota-instrumentation.log"
+    # Force-stop/relaunch proves the persisted verified OTA can be recovered.
+    launch candidate-ota-recovery
+    python3 "$repo/scripts/ota-installer-ui-smoke.py" --package "$package" --version "$((candidate_code + 1))" --output "$logs/ota-ui" | tee "$logs/ota-ui.log"
+    verify_version "$((candidate_code + 1))"
+    launch ota-installed-next
+    adb shell am force-stop "$package"
+    snapshot_db "$logs/ota-readback.db"
+    python3 "$repo/scripts/upgrade-library-fixture.py" verify "$logs/ota-readback.db" | tee "$logs/fixture-ota.log"
+    if adb shell run-as "$package" cat "shared_prefs/${package}_preferences.xml" | grep -q 'ota_self_session'; then
+        echo 'Stale persisted OTA session survived replacement' >&2
+        exit 1
+    fi
 fi
 printf 'PASS: %s baseline and candidate launched after in-place Android 35 upgrade.\n' "$mode"

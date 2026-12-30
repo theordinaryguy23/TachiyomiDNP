@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.9.9
+
+### Important: one-time upgrade on affected Xiaomi, POCO and Redmi devices
+The first OTA from an older version uses that version's updater. If the old updater stays on **Installing**, download the [official ARM64 APK](https://github.com/theordinaryguy23/TachiyomiDNP/releases/download/v1.9.9/TachiyomiDNP-1.9.9-release-arm64-v8a.apk) and install it over your existing app. **Do not uninstall or clear app data.** The revised OTA flow takes effect after v1.9.9 is installed. Other devices can continue using their normal update path.
+
+### Update reliability
+- Download and validate OTA APKs as before, then use explicit Android installation approval on Xiaomi, Redmi and POCO devices instead of attempting unattended installation.
+- Present system confirmation through a tappable notification; persist and reconcile the active self-update session, offer recovery or cancellation for stalled sessions, and clear stale update notifications after successful replacement.
+- Reuse verified pending APKs, including offline installation from About, and keep package/version/signer validation intact.
+- Strict automated QA compares against published v1.9.8, including signed in-place upgrade and staged OTA installer UI on Android 35. Physical HyperOS/MagicOS Android 17 and end-to-end OTA download are not verified. No database migration, desktop port, or Koma changes.
+
 ## v1.9.8
 
 ### Reader and library performance
