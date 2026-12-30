@@ -794,7 +794,6 @@ class BrowseController :
             R.id.action_sources_settings -> {
                 router.pushController(SettingsBrowseController().withFadeTransaction())
             }
-            R.id.action_source_health -> openSourceHealth()
             else -> return super.onOptionsItemSelected(item)
         }
         return true

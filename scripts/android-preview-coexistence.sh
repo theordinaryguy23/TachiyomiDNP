@@ -86,6 +86,7 @@ adb install --no-streaming "$preview" | tee "$logs/preview-install.log"
 grep -F Success "$logs/preview-install.log"
 launch "$candidate"
 adb exec-out screencap -p > "$logs/preview-launch.png"
+python3 "$repo/scripts/preview-browse-menu-smoke.py" "$logs"
 adb shell am force-stop "$candidate"
 adb shell pm path "$base" | grep '^package:'
 adb shell pm path "$candidate" | grep '^package:'

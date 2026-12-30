@@ -13,16 +13,11 @@
     <item android:id="@+id/action_filter"
         android:title="@string/filter"
         android:icon="@drawable/ic_filter_list_24dp"
-        app:showAsAction="ifRoom"/>
-
-    <item
-        android:id="@+id/action_source_health"
-        android:title="@string/source_health_title"
-        app:showAsAction="never" />
+        app:showAsAction="always"/>
 
     <item
         android:id="@+id/action_more"
         android:icon="@drawable/ic_more_vert_24dp"
         android:title="@string/more"
-        app:showAsAction="ifRoom" />
+        app:showAsAction="always" />
 </menu>
