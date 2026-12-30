@@ -425,6 +425,17 @@ def baseline_local_error(root):
             and not detail_header(root))
 
 
+def baseline_empty_local_detail(root):
+    # Observed independently on exact 1.9.9 baseline after transient error
+    # disappeared: correct toolbar/frame, empty recycler, and no header.
+    # Only recognized after a bounded content wait, never on a loading frame.
+    recyclers=nodes(root,resources=("recycler",))
+    return (nodes(root,resources=("manga_frame_layout",))
+            and nodes(root,resources=("toolbar_title",),texts=(TITLE,))
+            and recyclers and all(len(r)==0 for r in recyclers)
+            and not nodes(root,resources=("manga_header_layout","manga_cover","start_reading_button","snackbar_text","progress")))
+
+
 def open_fixture_detail(output, width, height):
     # Do not navigate from a pre-scroll accessibility snapshot. The real
     # baseline evidence showed an offscreen fixture title after the perf loop.
@@ -488,10 +499,27 @@ def run_case(output, phase, label, width, height, density, font, night, full):
     report["detail_navigation"]="fresh clickable library manga card"
     # Only the baseline may show the already-observed LocalSource error.
     # An empty/loading header or any other error is not evidence of success.
-    r=await_ui(lambda t: detail_header(t) or (phase=="baseline" and baseline_local_error(t)),
-               "detail-content",output)
-    baseline_error=phase=="baseline" and bool(baseline_local_error(r))
-    report["detail_content_status"]="baseline-local-source-error: Not used" if baseline_error else "loaded"
+    baseline_error=False
+    detail_status="loaded"
+    if phase=="baseline" and baseline_local_error(r):
+        baseline_error=True
+        detail_status="baseline-local-source-error: Not used"
+    elif not detail_header(r):
+        try:
+            r=await_ui(lambda t: detail_header(t) or (phase=="baseline" and baseline_local_error(t)),
+                       "detail-content",output)
+            if phase=="baseline" and baseline_local_error(r):
+                baseline_error=True
+                detail_status="baseline-local-source-error: Not used"
+        except AssertionError:
+            r=ui()
+            if phase!="baseline" or not baseline_empty_local_detail(r):
+                raise
+            baseline_error=True
+            detail_status="baseline-local-source-error: empty detail after bounded wait"
+    report["detail_content_status"]=detail_status
+    if baseline_error:
+        report["baseline_known_defect_evidence"]="Exact same 1.9.9 debug baseline: diagnostic run 52682922030, native artifact 18213182043 captured Not used; persistent empty detail independently observed in run 52683768364, artifact 18212369171."
     capture(output,"manga-detail",r,width,height,density,report)
     if full:
         if baseline_error:

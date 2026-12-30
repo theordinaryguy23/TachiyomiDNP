@@ -56,6 +56,11 @@ class VisualTest(unittest.TestCase):
         self.assertFalse(native.detail_header(r))
         r.find("node[@text='Not used']").set("text","Unexpected error")
         self.assertFalse(native.baseline_local_error(r))
+        r.remove(r.find("node[@resource-id='x:id/snackbar_text']"))
+        recycler=ET.SubElement(r,"node",{"package":native.PACKAGE,"resource-id":"x:id/recycler","bounds":"[0,0][96,96]"})
+        self.assertTrue(native.baseline_empty_local_detail(r))
+        ET.SubElement(recycler,"node",{"package":native.PACKAGE,"resource-id":"x:id/chapter","bounds":"[0,0][96,96]"})
+        self.assertFalse(native.baseline_empty_local_detail(r))
 
     def test_actual_card_requires_clickable_manga_parent(self):
         r=ET.fromstring('<hierarchy><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/resume_title" text="A Paper Garden" bounds="[0,0][90,30]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/manga_layout" clickable="true" bounds="[1,30][90,60]"><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/title" text="A Paper Garden" bounds="[1,30][90,60]"/></node></hierarchy>')
