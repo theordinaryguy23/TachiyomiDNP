@@ -286,6 +286,108 @@ def measure_scroll(output, width, height):
             "note":"same-run emulator measurements only; no physical device FPS claim"}
 
 
+
+def real_grid_title(root, title=TITLE):
+    # Continue-reading title uses its own resource ID and is not a grid click.
+    return nodes(root,resources=("title","compact_title","manga_layout"),texts=(title,))
+
+
+def loaded_reader_page(output, label, require_resume=False):
+    deadline = time.monotonic() + 40
+    while time.monotonic() < deadline:
+        if READER in foreground():
+            png = adb("exec-out","screencap","-p",binary=True)
+            counts = marker_counts(png)
+            if sum(counts.values()) > 300:
+                if not require_resume or counts[EXPECTED_RESUME_MARKER] > 300:
+                    return ui()
+        time.sleep(.5)
+    (output/(label+"-FAILED.png")).write_bytes(adb("exec-out","screencap","-p",binary=True))
+    raise AssertionError(f"{label}: reader did not display the expected synthetic page")
+
+
+def seek_shelf(root, target, width, output):
+    for _ in range(5):
+        found=nodes(root,resources=(target,))
+        if found:
+            return found[0]
+        group=nodes(root,resources=("shelf_group",))
+        if not group:
+            group=nodes(root,resources=("shelf_all","shelf_reading","shelf_unread","shelf_downloaded","shelf_completed"))
+        if not group:
+            root=await_ui(lambda t:nodes(t,resources=("shelf_group","shelf_reading","shelf_completed")),
+                          "smart-shelf-header",output)
+            continue
+        b=list(map(int,re.findall(r"-?\d+",group[0].get("bounds",""))))
+        y=(b[1]+b[3])//2
+        x1,x2=int(width*.82),int(width*.20)
+        if target=="shelf_all":
+            x1,x2=x2,x1
+        adb("shell","input","swipe",str(x1),str(y),str(x2),str(y),"350")
+        time.sleep(.3)
+        root=ui()
+    raise AssertionError("Smart shelf chip did not become visible: "+target)
+
+
+def checked(root, resource):
+    return any(n.get("checked")=="true" or n.get("selected")=="true" for n in nodes(root,resources=(resource,)))
+
+
+def candidate_library_journey(output, width, height, density, report):
+    # This is deliberately separate from the matched detail journey. The new
+    # library Resume button itself must open real Chapter 02 page 02.
+    def has_resume(root):
+        return (nodes(root,resources=("resume_title",),texts=(TITLE,))
+                and nodes(root,resources=("resume_chapter",),texts=("Chapter 02",))
+                and nodes(root,resources=("resume_page",),texts=("Saved page 2",))
+                and nodes(root,resources=("resume_button",)))
+    r=await_ui(has_resume,"library-resume-action",output)
+    capture(output,"candidate-library-resume-action",r,width,height,density,report)
+    tap(nodes(r,resources=("resume_button",))[0])
+    r=loaded_reader_page(output,"library-resume-reader",require_resume=True)
+    capture(output,"candidate-library-resume-reader",r,width,height,density,report,read_marker=True)
+    report["library_resume_exact_page"]=True
+    adb("shell","input","keyevent","4")
+    r=await_ui(has_resume,"resume-back-library",output)
+    for target in ("shelf_reading","shelf_unread","shelf_completed"):
+        tap(seek_shelf(r,target,width,output))
+        if target=="shelf_completed":
+            predicate=lambda t: checked(t,target) and nodes(t,resources=("shelf_empty",)) and not real_grid_title(t)
+        else:
+            predicate=lambda t: checked(t,target) and real_grid_title(t) and not nodes(t,resources=("resume_title",))
+        r=await_ui(predicate,target,output)
+        capture(output,"candidate-"+target,r,width,height,density,report)
+    tap(seek_shelf(r,"shelf_all",width,output))
+    r=await_ui(lambda t: checked(t,"shelf_all") and has_resume(t) and not nodes(t,resources=("shelf_empty",)),
+               "smart-shelf-reset",output)
+    capture(output,"candidate-shelf-all-reset",r,width,height,density,report)
+    report["smart_shelves_actual_ui"]={"reading":True,"unread":True,"completed_empty":True,"reset":True}
+    # Search by a true title through the existing search card/menu, then clear.
+    entry=nodes(r,resources=("action_search","card_title","search_toolbar"))
+    if not entry:
+        raise AssertionError("Library search entry absent")
+    tap(entry[0])
+    r=await_ui(lambda t:nodes(t,resources=("search_src_text",)), "library-search-input", output)
+    tap(nodes(r,resources=("search_src_text",))[0])
+    adb("shell","input","text","A%sPaper%sGarden")
+    r=await_ui(lambda t:real_grid_title(t) and not real_grid_title(t,"Blue Lantern")
+               and not nodes(t,resources=("resume_title",)), "library-search-match",output)
+    capture(output,"candidate-library-search-match",r,width,height,density,report)
+    # Collapsing search with a known UI clear action and back keeps normal
+    # shelf/category behavior. Keyboard may consume the first Back.
+    clear=nodes(r,resources=("search_close_btn",))
+    if clear:
+        tap(clear[0])
+    for _ in range(2):
+        if not nodes(ui(),resources=("search_src_text",)):
+            break
+        adb("shell","input","keyevent","4")
+    launch_library()
+    r=await_ui(has_resume,"library-search-reset",output)
+    report["library_search_actual_ui"]=True
+    return r
+
+
 def run_case(output, phase, label, width, height, density, font, night, full):
     output.mkdir(parents=True,exist_ok=True)
     adb("shell", "am", "force-stop", PACKAGE)
@@ -302,6 +404,8 @@ def run_case(output, phase, label, width, height, density, font, night, full):
                  and nodes(root, texts=(TITLE, "QA198-Title 0000", "QA198-Title 0001", "Blue Lantern")),
                  "library",output)
     capture(output,"library",r,width,height,density,report)
+    if phase == "candidate" and label == "normal-light":
+        r=candidate_library_journey(output,width,height,density,report)
     if label == "normal-light":
         report["performance"] = measure_scroll(output,width,height)
         launch_library()
@@ -309,7 +413,7 @@ def run_case(output, phase, label, width, height, density, font, night, full):
                      "library-after-scroll",output)
     # A visible real title is preferred. Explicit manga shortcut fallback is
     # the same production MainActivity intent used by the app's shortcuts.
-    title_nodes = nodes(r, texts=(TITLE,))
+    title_nodes = real_grid_title(r)
     if title_nodes:
         tap(title_nodes[0])
         report["detail_navigation"]="visible title tap"
@@ -332,18 +436,7 @@ def run_case(output, phase, label, width, height, density, font, night, full):
             r=ui()
         else:
             raise AssertionError("Real Start/Resume action not visible")
-        deadline=time.monotonic()+40
-        while time.monotonic()<deadline:
-            if READER in foreground():
-                # Give actual async image decode an observable opportunity.
-                png=adb("exec-out","screencap","-p",binary=True)
-                counts=marker_counts(png)
-                if sum(counts.values())>300:
-                    break
-            time.sleep(.5)
-        else:
-            raise AssertionError("Reader image not loaded")
-        r=ui()
+        r=loaded_reader_page(output,"detail-reader",require_resume=(phase=="candidate"))
         capture(output,"reader-canvas",r,width,height,density,report,read_marker=True)
         actual = marker_counts((output/"reader-canvas.png").read_bytes())
         report["resume_fixture_expected_rgb"] = EXPECTED_RESUME_MARKER
