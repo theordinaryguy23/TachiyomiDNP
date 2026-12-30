@@ -4,7 +4,8 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/manga_header_layout"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content">
+    android:layout_height="wrap_content"
+    android:background="?attr/colorSurface">
 
     <View
         android:id="@+id/true_backdrop"
@@ -12,7 +13,8 @@
         android:layout_height="0dp"
         app:layout_constraintBottom_toBottomOf="@id/bottom_line"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintHeight_min="200dp"
+        android:background="?attr/colorSurface"
+        android:importantForAccessibility="no"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
         app:layout_constraintVertical_bias="0.0"
@@ -22,8 +24,9 @@
         android:id="@+id/backdrop"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:alpha="0.1"
-        android:scaleType="centerCrop"
+        android:visibility="gone"
+        android:importantForAccessibility="no"
+        android:scaleType="fitCenter"
         app:layout_constraintBottom_toBottomOf="@+id/true_backdrop"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
@@ -33,17 +36,10 @@
     <View
         android:id="@+id/backdrop_gradient"
         android:layout_width="match_parent"
-        android:layout_height="300dp"
-        android:background="@drawable/gradient_shape"
-        android:backgroundTint="?attr/background"
-        app:layout_constraintBottom_toBottomOf="@+id/true_backdrop" />
-
-    <View
-        android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:background="?attr/background"
-        app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/backdrop_gradient" />
+        android:visibility="gone"
+        android:importantForAccessibility="no"
+        app:layout_constraintBottom_toBottomOf="@+id/true_backdrop" />
 
     <View
         android:id="@+id/top_view"
@@ -60,14 +56,15 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         app:strokeWidth="0dp"
-        app:cardElevation="2dp"
+        app:cardElevation="0dp"
+        app:cardCornerRadius="10dp"
         android:layout_marginStart="16dp"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="16dp"
         android:maxHeight="200dp"
         android:layout_marginBottom="16dp"
         app:layout_constraintWidth_max="@dimen/cover_max_width"
-        app:layout_constraintWidth_min="50dp"
-        app:layout_constraintWidth_percent="0.25"
+        app:layout_constraintWidth_min="84dp"
+        app:layout_constraintWidth_percent="0.30"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/top_view"
         app:layout_constraintVertical_bias="1.0">
@@ -77,6 +74,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:adjustViewBounds="true"
+            android:scaleType="fitCenter"
             android:clickable="true"
             android:contentDescription="@string/cover_of_image"
             android:focusable="true"
@@ -88,18 +86,22 @@
 
     <TextView
         android:id="@+id/title"
-        style="?textAppearanceTitleMedium"
+        style="?textAppearanceHeadlineSmall"
         android:layout_width="wrap_content"
         app:layout_constraintHorizontal_bias="0.0"
         app:layout_constrainedWidth="true"
         android:layout_height="wrap_content"
-        android:layout_marginStart="12dp"
+        android:layout_marginStart="16dp"
         android:layout_marginEnd="16dp"
         android:ellipsize="end"
         android:maxLines="4"
         android:text="@string/title"
         android:textIsSelectable="false"
-        android:textSize="20sp"
+        android:textSize="24sp"
+        android:textStyle="bold"
+        android:textColor="?attr/colorOnSurface"
+        android:accessibilityHeading="true"
+            tools:targetApi="28"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toEndOf="@id/cover_card"
         app:layout_constraintTop_toTopOf="@id/cover_card"
@@ -112,11 +114,12 @@
         app:layout_constraintHorizontal_bias="0.0"
         app:layout_constrainedWidth="true"
         android:layout_marginEnd="16dp"
+        android:layout_marginTop="4dp"
         android:ellipsize="end"
         android:maxLines="2"
         android:text="@string/author"
         style="?textAppearanceLabelLarge"
-        android:textColor="?android:attr/textColorSecondary"
+        android:textColor="?attr/colorOnSurfaceVariant"
         android:textIsSelectable="false"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="@id/title"
@@ -132,6 +135,7 @@
         android:layout_marginTop="4dp"
         android:layout_marginEnd="16dp"
         android:text="@string/unknown_status"
+        android:textColor="?attr/colorOnSurfaceVariant"
         android:textIsSelectable="false"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="@id/title"
@@ -148,6 +152,8 @@
         android:ellipsize="end"
         android:maxLines="2"
         android:textIsSelectable="false"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        android:layout_marginTop="2dp"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="@id/title"
         app:layout_constraintTop_toBottomOf="@id/manga_status"
@@ -162,6 +168,27 @@
         app:barrierDirection="bottom"
         app:constraint_referenced_ids="manga_source,cover_card" />
 
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/start_reading_button"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="16dp"
+        android:layout_marginBottom="4dp"
+        android:minHeight="52dp"
+        android:textAllCaps="false"
+        android:textSize="16sp"
+        android:textStyle="bold"
+        app:icon="@drawable/ic_play_arrow_24dp"
+        app:iconGravity="textStart"
+        app:cornerRadius="12dp"
+        android:layout_marginEnd="16dp"
+        android:text="@string/start_reading"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/bottom_line"
+        tools:text="Continue Reading Chapter 17.1" />
+
     <com.google.android.material.button.MaterialButtonGroup
         android:id="@+id/button_layout"
         style="@style/Widget.Tachiyomi.MaterialButtonGroup"
@@ -175,10 +202,9 @@
         android:layout_marginStart="16dp"
         android:layout_marginEnd="8dp"
         app:layout_constraintHorizontal_bias="0.0"
-        app:layout_constraintBottom_toTopOf="@id/manga_summary_label"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/bottom_line">
+        app:layout_constraintTop_toBottomOf="@id/start_reading_button">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/favorite_button"
@@ -223,11 +249,14 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginStart="16dp"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="24dp"
         android:layout_marginEnd="16dp"
+        android:accessibilityHeading="true"
+            tools:targetApi="28"
         android:text="@string/description"
         android:textIsSelectable="false"
-        android:textSize="17sp"
+        android:textSize="18sp"
+        android:textStyle="bold"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/button_layout"
         tools:text="About this manga" />
@@ -238,73 +267,78 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="16dp"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="8dp"
         android:layout_marginEnd="16dp"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        android:textSize="14sp"
+        android:lineSpacingExtra="3dp"
+        android:ellipsize="end"
         android:clickable="true"
         android:focusable="true"
         android:maxLines="3"
-        app:layout_constraintBottom_toTopOf="@id/manga_genres_tags"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/manga_summary_label"
         tools:maxLines="10"
         tools:text="Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum." />
 
+    <!-- Kept as a zero-size compatibility anchor for existing binding code. -->
     <View
         android:id="@+id/more_bg_gradient"
-        android:layout_width="60dp"
-        android:layout_height="16sp"
-        android:background="@drawable/full_gradient"
-        android:backgroundTint="?attr/background"
-        app:layout_constraintBottom_toBottomOf="@id/manga_summary"
-        app:layout_constraintEnd_toEndOf="@id/more_end_guide" />
-
-    <View
-        android:id="@+id/more_end_guide"
-        android:layout_width="24dp"
+        android:layout_width="0dp"
         android:layout_height="0dp"
-        app:layout_constraintStart_toStartOf="@+id/more_button"
-        app:layout_constraintTop_toTopOf="@id/more_button"
-        app:layout_constraintBottom_toBottomOf="@id/more_button"/>
+        android:visibility="gone"
+        android:importantForAccessibility="no"
+        app:layout_constraintTop_toBottomOf="@id/manga_summary"
+        app:layout_constraintStart_toStartOf="parent" />
 
     <View
         android:id="@+id/more_bg_solid"
         android:layout_width="0dp"
-        android:layout_height="16sp"
-        android:background="?attr/background"
-        app:layout_constraintBottom_toBottomOf="@id/manga_summary"
-        app:layout_constraintEnd_toEndOf="@id/more_button"
-        app:layout_constraintStart_toStartOf="@id/more_button" />
+        android:layout_height="0dp"
+        android:visibility="gone"
+        android:importantForAccessibility="no"
+        app:layout_constraintTop_toBottomOf="@id/manga_summary"
+        app:layout_constraintStart_toStartOf="parent" />
 
     <View
         android:id="@+id/more_guide"
-        android:layout_width="1dp"
-        android:layout_height="15sp"
-        app:layout_constraintEnd_toEndOf="@id/manga_summary"
-        app:layout_constraintTop_toBottomOf="@id/manga_summary" />
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:visibility="gone"
+        android:importantForAccessibility="no"
+        app:layout_constraintTop_toBottomOf="@id/manga_summary"
+        app:layout_constraintStart_toStartOf="parent" />
+
+    <View
+        android:id="@+id/more_end_guide"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:visibility="gone"
+        android:importantForAccessibility="no"
+        app:layout_constraintTop_toBottomOf="@id/manga_summary"
+        app:layout_constraintStart_toStartOf="parent" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/more_button"
         style="@style/Theme.Widget.Button.TextButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:minHeight="48dp"
         android:layout_marginEnd="12dp"
         android:drawableEnd="@drawable/ic_expand_more_24dp"
-        android:minWidth="0dp"
-        android:paddingStart="0dp"
-        android:paddingEnd="0dp"
-        android:text="@string/more"
+        android:text="@string/paper_ink_read_synopsis"
+        android:textAllCaps="false"
         android:textAlignment="viewEnd"
-        app:drawableTint="?colorSecondary"
-        app:layout_constraintBottom_toBottomOf="@id/more_guide"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:rippleColor="@null" />
+        app:drawableTint="?attr/colorPrimary"
+        app:layout_constraintTop_toBottomOf="@id/manga_summary"
+        app:layout_constraintEnd_toEndOf="parent" />
 
     <androidx.constraintlayout.widget.Group
         android:id="@+id/more_button_group"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        app:constraint_referenced_ids="more_button,more_bg_gradient,more_bg_solid" />
+        app:constraint_referenced_ids="more_button" />
 
     <androidx.constraintlayout.widget.Group
         android:id="@+id/sub_item_group"
@@ -318,14 +352,14 @@
         android:layout_height="wrap_content"
         android:layout_marginStart="16dp"
         android:layout_marginTop="8dp"
-        app:chipSpacingVertical="-12dp"
+        app:chipSpacingVertical="4dp"
         android:layout_marginEnd="16dp"
         android:visibility="gone"
         app:layout_constrainedHeight="true"
         app:layout_constraintBottom_toTopOf="@id/less_button"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/manga_summary"
+        app:layout_constraintTop_toBottomOf="@id/more_button"
         tools:layout_height="100dp" />
 
     <com.google.android.material.button.MaterialButton
@@ -335,57 +369,52 @@
         android:layout_height="wrap_content"
         android:layout_marginStart="16dp"
         android:layout_marginEnd="12dp"
-        android:text="@string/less"
+        android:text="@string/paper_ink_collapse_synopsis"
+        android:minHeight="48dp"
+        android:textAllCaps="false"
         android:textAlignment="textEnd"
         android:drawableEnd="@drawable/ic_expand_less_24dp"
         android:paddingStart="0dp"
         android:paddingEnd="0dp"
         app:drawableTint="?colorSecondary"
         android:visibility="gone"
-        app:layout_constraintBottom_toTopOf="@id/start_reading_button"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/manga_genres_tags"
         app:rippleColor="@null"
         tools:visibility="visible" />
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/start_reading_button"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginStart="16dp"
-        android:layout_marginTop="12dp"
-        android:layout_marginEnd="16dp"
-        android:text="@string/start_reading"
-        app:layout_constraintBottom_toTopOf="@id/chapter_layout"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@+id/less_button"
-        tools:text="Continue Reading Chapter 17.1" />
-
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/chapter_layout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="16dp"
+        android:minHeight="56dp"
+        android:clickable="true"
+        android:focusable="true"
         android:background="@drawable/list_item_selector"
         android:tooltipText="@string/sort_and_filter"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/start_reading_button">
+        app:layout_constraintTop_toBottomOf="@id/less_button">
 
         <com.google.android.material.textview.MaterialTextView
             android:id="@+id/chapters_title"
-            style="?textAppearanceTitleSmall"
+            style="?textAppearanceTitleMedium"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
             android:layout_marginTop="12dp"
             android:layout_marginBottom="12dp"
-            android:maxLines="1"
+            android:maxLines="2"
+            android:ellipsize="end"
+            app:layout_constrainedWidth="true"
             android:text="@string/chapters"
-            android:textSize="17sp"
+            android:textSize="18sp"
+            android:textStyle="bold"
+            android:accessibilityHeading="true"
+            tools:targetApi="28"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toStartOf="@id/filters_text"
             app:layout_constraintStart_toStartOf="parent"
@@ -393,11 +422,12 @@
 
         <ImageView
             android:id="@+id/filter_button"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="12dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="8dp"
             android:background="@null"
-            android:padding="5dp"
+            android:padding="12dp"
+            android:importantForAccessibility="no"
             android:contentDescription="@string/sort_and_filter"
             android:src="@drawable/ic_filter_list_24dp"
             app:tint="?attr/colorSecondary"
@@ -414,7 +444,7 @@
             android:maxLines="2"
             android:padding="5dp"
             android:textAlignment="textEnd"
-            android:textColor="@color/material_on_background_disabled"
+            android:textColor="?attr/colorOnSurfaceVariant"
             app:layout_constraintBottom_toBottomOf="@id/filter_button"
             app:layout_constraintEnd_toStartOf="@id/filter_button"
             app:layout_constraintStart_toEndOf="@+id/chapters_title"

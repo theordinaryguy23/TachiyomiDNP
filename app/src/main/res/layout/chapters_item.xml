@@ -5,7 +5,7 @@
     android:id="@+id/chapter_layout"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?attr/background">
+    android:background="?attr/colorSurface">
 
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/end_view"
@@ -44,12 +44,15 @@
 
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/chapter_card"
-        style="@style/Widget.Tachiyomi.CardView.Container">
+        style="@style/Widget.Tachiyomi.CardView.Container"
+        app:cardElevation="0dp"
+        app:strokeWidth="0dp">
 
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/front_view"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="64dp"
         app:layout_constraintBottom_toBottomOf="parent"
         android:background="@drawable/transparent_item_selector"
         app:layout_constraintEnd_toEndOf="parent"
@@ -62,7 +65,10 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
-            android:layout_marginTop="12dp"
+            android:layout_marginTop="10dp"
+            android:layout_marginEnd="8dp"
+            android:textSize="16sp"
+            android:textColor="?attr/colorOnSurface"
             android:ellipsize="end"
             android:maxLines="2"
             app:layout_constraintBottom_toTopOf="@id/chapter_scanlator"
@@ -77,9 +83,13 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="16dp"
-            android:layout_marginBottom="12dp"
+            android:layout_marginTop="4dp"
+            android:layout_marginBottom="10dp"
+            android:layout_marginEnd="8dp"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:textSize="12sp"
             android:ellipsize="end"
-            android:maxLines="1"
+            android:maxLines="2"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toStartOf="@id/download_button"
             app:layout_constraintStart_toStartOf="parent"
