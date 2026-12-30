@@ -1,0 +1,65 @@
+name: Approved v2.0.0 publication dispatch
+on:
+  push:
+    branches: [ops/publish-v2.0.0]
+    paths: ['.github/workflows/approve-v200.yml']
+permissions:
+  contents: read
+concurrency:
+  group: approved-v200-publication
+  cancel-in-progress: false
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET: 3b987f5f7624f544c1f0016e3b56f88515ae9c1f
+      CANDIDATE: 03e16f8a5c7a60669d8f394ab4fd1834d7b412cb
+      EXPECTED_TREE: bea873aaf74df19625553d74554897f5289d77e3
+      PR_RUN: '52732919779'
+      RC_RUN: '52732939691'
+      LEGACY_RUN: '52738300391'
+      LEGACY_HEAD: 3e94af819512f2c66c5879f9e7e4d6edb8bef3f9
+      ARTIFACT: '18236090704'
+      APK_SHA: 8e18ab04377230ae513f44fe2ed2ba7c4798775442abf85a4fbcc7e13037fba5
+    steps:
+      - name: Verify exact approved candidate, strict QA, and all signed legacy migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          test "$repo" = theordinaryguy23/TachiyomiDNP
+          test "$(gh api "repos/$repo/git/ref/heads/main" --jq '.object.sha')" = "$TARGET"
+          test "$(gh api "repos/$repo/git/commits/$CANDIDATE" --jq '.tree.sha')" = "$EXPECTED_TREE"
+          test "$(gh api "repos/$repo/git/commits/$TARGET" --jq '.tree.sha')" = "$EXPECTED_TREE"
+          gh api "repos/$repo/pulls/18" | jq -e --arg c "$CANDIDATE" --arg t "$TARGET" '.merged == true and .head.sha == $c and .merge_commit_sha == $t'
+          for run in "$PR_RUN" "$RC_RUN"; do
+            gh api "repos/$repo/actions/runs/$run" | jq -e --arg s "$CANDIDATE" '.head_sha == $s and .status == "completed" and .conclusion == "success"'
+          done
+          gh api "repos/$repo/actions/runs/$PR_RUN/jobs?per_page=100" |
+            jq -e '[.jobs[] | select(.name == "build" or .name == "debug-upgrade-smoke" or .name == "native-visual-regression")] | length == 3 and all(.conclusion == "success")'
+          gh api "repos/$repo/actions/runs/$RC_RUN/jobs?per_page=100" |
+            jq -e '[.jobs[] | select(.name == "build" or .name == "debug-upgrade-smoke" or .name == "native-visual-regression" or .name == "signed-candidate" or .name == "signed-upgrade-smoke")] | length == 5 and all(.conclusion == "success")'
+          gh api "repos/$repo/actions/artifacts/$ARTIFACT" |
+            jq -e --arg s "$CANDIDATE" --argjson run "$RC_RUN" '.name == "signed-android-candidate" and .expired == false and .workflow_run.head_sha == $s and .workflow_run.id == $run'
+          gh api "repos/$repo/actions/runs/$LEGACY_RUN" | jq -e --arg s "$LEGACY_HEAD" '.head_sha == $s and .status == "completed" and .conclusion == "success"'
+          gh api "repos/$repo/contents/qa/legacy-upgrade-input.json?ref=$LEGACY_HEAD" --jq '.content' | base64 --decode |
+            jq -e --arg s "$CANDIDATE" --argjson r "$RC_RUN" --argjson a "$ARTIFACT" --arg d "$APK_SHA" '.head_sha == $s and .run_id == $r and .artifact_id == $a and .x86_64_sha256 == $d'
+          gh api "repos/$repo/actions/runs/$LEGACY_RUN/jobs?per_page=100" |
+            jq -e '(.jobs|length)==13 and all(.jobs[]; .conclusion=="success") and ([.jobs[]|select(.name=="immutable-candidate")]|length)==1 and ([.jobs[]|select(.name|startswith("upgrades ("))]|length)==12 and ([.jobs[]|select(.name|contains(", explicit,"))]|length)==10 and ([.jobs[]|select(.name|contains(", implicit,"))]|length)==2'
+          if gh release view v2.0.0 --repo "$repo" >/dev/null 2>&1; then
+            echo 'Release already exists; refuse duplicate.' >&2
+            exit 1
+          fi
+          if gh api "repos/$repo/git/ref/tags/v2.0.0" > "$RUNNER_TEMP/existing-tag.json" 2>/dev/null; then
+            jq -e --arg target "$TARGET" '.object.type=="commit" and .object.sha==$target' "$RUNNER_TEMP/existing-tag.json"
+          else
+            gh api --method POST "repos/$repo/git/refs" -f ref=refs/tags/v2.0.0 -f sha="$TARGET" --jq '.object.sha'
+          fi
+          test "$(gh api "repos/$repo/git/ref/tags/v2.0.0" --jq '.object.sha')" = "$TARGET"
+          gh workflow run build.yml --repo "$repo" --ref v2.0.0 -f create_release=true -f prerelease=false
+          echo 'Existing supervised release workflow dispatched against approved tag; no APK published by this job.'
