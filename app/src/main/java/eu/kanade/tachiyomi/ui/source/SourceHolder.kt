@@ -10,7 +10,6 @@ import eu.kanade.tachiyomi.source.icon
 import eu.kanade.tachiyomi.ui.base.holder.BaseFlexibleViewHolder
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.view.compatToolTipText
-import eu.kanade.tachiyomi.util.view.makeContainerShape
 
 class SourceHolder(
     view: View,
@@ -102,7 +101,7 @@ class SourceHolder(
         top: Boolean,
         bottom: Boolean,
     ) {
-        val shapeModel = binding.sourceCard.makeContainerShape(top, bottom)
+        val shapeModel = binding.sourceCard.shapeAppearanceModel.toBuilder().setAllCornerSizes(0f).build()
         binding.sourceCard.shapeAppearanceModel = shapeModel
         binding.startView.shapeAppearanceModel = shapeModel
         binding.endView.shapeAppearanceModel = shapeModel
