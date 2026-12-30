@@ -7,9 +7,14 @@
 
 ## Automated / static evidence
 - Resource XML parsed with a strict ElementTree read: 14 changed XML files, no duplicate declarations; color role sets match day/night; EN/ID key sets equal; all three top-level nav IDs preserved.
-- Contrast checks on 19 semantic pairs in each mode (38 pairs). All text pairs exceed WCAG AA 4.5:1; outline exceeds 3:1.
-  - Paper: onSurface/surface 14.78; onSurfaceVariant/surface 6.48; primary/surface 6.07; onPrimary/primary 6.61; onSecondaryContainer/secondaryContainer 7.85; onSurfaceVariant/surfaceContainerHighest 5.01.
-  - Ink: onSurface/surface 15.37; onSurfaceVariant/surface 9.08; primary/surface 10.25; onPrimary/primary 7.81; onSecondaryContainer/secondaryContainer 9.00; onSurfaceVariant/surfaceContainerHighest 5.92.
+- R2 contrast checks: 22 semantic pairs/mode (44 total): 42 text combinations meet AA 4.5:1; 2 outline combinations exceed 3:1. 
+  - Light: onSurface/surface 17.31, secondary text/surface 6.29, primary/surface 6.57, onPrimary/primary 6.73, onPrimaryContainer/container 7.42, secondary text/highest raised surface 5.15.
+  - Dark: 17.17, 9.68, 9.87, 6.41, 8.99, 6.19 respectively. Selected navigation label on raised surface 6.01/8.60 and unselected label 5.75/8.43 light/dark. Divider is decorative; interactive outline 3.78/6.03.
 - Confirmed M3 color/navigation attributes against Material Components Android 1.14.0-alpha02 resources, the version already pinned by the app. No new platform dependencies.
 - Added `ThemeChoicePolicyTest` (JUnit, three tests: explicit current names, legacy aliases, missing/invalid names). Must run in integrated Android CI.
 - Native screenshot, Android resource compilation, real accessibility/IME, motion setting, rotation and theme-picker app interaction verification are pending integrated Phase 5 CI; this phase did not claim on-device validation. No SDK/Gradle on the cloud shell for direct build. 
+
+## R2 visual revision after feedback
+Real Android shell, not a mockup: the design is a contemporary manga shelf in near-white and deep graphite, with cobalt reserved for the navigation route, controls and selection while the covers bring their own colour. Retains all preferences and native nav IDs. Deliberate system Roboto means no additional font load and follows user/system scaling; 30/36 bold screen, 23/28 section, 16/22 row, 14/20 body, 12/16 metadata. Expanded heading gap reduced from 52dp to 12dp; compact toolbar remains 20sp to fit native actions. Search is a low raised 12dp corner surface with zero shadow; app navigation uses native active indicator and explicitly contrasted selected/unselected labels and press feedback. Settings category icons are neutral rather than competing for emphasis. No decorative gradient, blanket card border, fake placeholder, or new branded typeface. Native defaults, ripple, back routes, labels and system insets intentionally preserved.
+
+Guidance: Ferousco-dev/anti-slop-design, commit 484f99edef59020e564cf28fdf77aaca27b32c3f, skill, mobile module 16 and pre-emit module 13 inspected. Static pre-emit pass for palette/hierarchy/no decorative slop; still requires integrated real screen captures, large font, compact/tablet and TalkBack/keyboard checks before claiming the complete app visually ready. Older static XML numbers refer to Phase 4 before R2.

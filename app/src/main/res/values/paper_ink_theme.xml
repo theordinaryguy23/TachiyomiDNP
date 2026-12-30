@@ -53,6 +53,7 @@
         <item name="textAppearanceHeadlineMedium">@style/TextAppearance.PaperInk.Headline.Compact</item>
         <item name="textAppearanceTitleLarge">@style/TextAppearance.PaperInk.Title.Large</item>
         <item name="textAppearanceTitleMedium">@style/TextAppearance.PaperInk.Title</item>
+        <item name="textAppearanceBodyLarge">@style/TextAppearance.PaperInk.Row</item>
         <item name="textAppearanceBodyMedium">@style/TextAppearance.PaperInk.Body</item>
         <item name="textAppearanceBodySmall">@style/TextAppearance.PaperInk.Caption</item>
         <item name="textAppearanceButton">@style/TextAppearance.PaperInk.Label</item>
@@ -63,27 +64,43 @@
     </style>
 
     <style name="TextAppearance.PaperInk.Headline" parent="TextAppearance.Material3.HeadlineLarge">
-        <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="android:textSize">28sp</item>
-        <item name="android:letterSpacing">-0.015</item>
+        <!-- Android-native Roboto: familiar letterforms leave manga art as the expressive element. -->
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">30sp</item>
+        <item name="lineHeight">36sp</item>
+        <item name="android:letterSpacing">-0.018</item>
     </style>
     <style name="TextAppearance.PaperInk.Headline.Compact" parent="TextAppearance.PaperInk.Headline">
-        <item name="android:textSize">24sp</item>
+        <item name="android:textSize">23sp</item>
+        <item name="lineHeight">28sp</item>
     </style>
     <style name="TextAppearance.PaperInk.Title.Large" parent="TextAppearance.Material3.TitleLarge">
-        <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="android:textSize">20sp</item>
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">23sp</item>
+        <item name="lineHeight">28sp</item>
         <item name="android:letterSpacing">-0.01</item>
     </style>
     <style name="TextAppearance.PaperInk.Title" parent="TextAppearance.Material3.TitleMedium">
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textSize">16sp</item>
+        <item name="lineHeight">22sp</item>
+    </style>
+    <style name="TextAppearance.PaperInk.Row" parent="TextAppearance.Material3.BodyLarge">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textSize">16sp</item>
+        <item name="lineHeight">22sp</item>
     </style>
     <style name="TextAppearance.PaperInk.Body" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:fontFamily">sans-serif</item>
         <item name="android:textSize">14sp</item>
+        <item name="lineHeight">20sp</item>
     </style>
     <style name="TextAppearance.PaperInk.Caption" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:fontFamily">sans-serif</item>
         <item name="android:textSize">12sp</item>
+        <item name="lineHeight">16sp</item>
     </style>
     <style name="TextAppearance.PaperInk.Label" parent="TextAppearance.Material3.LabelLarge">
         <item name="android:fontFamily">sans-serif-medium</item>
@@ -91,7 +108,9 @@
         <item name="android:textColor">?attr/colorSecondary</item>
     </style>
     <style name="TextAppearance.PaperInk.Navigation" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:fontFamily">sans-serif</item>
         <item name="android:textSize">12sp</item>
+        <item name="lineHeight">16sp</item>
         <item name="android:letterSpacing">0</item>
     </style>
     <style name="TextAppearance.PaperInk.Navigation.Active" parent="TextAppearance.PaperInk.Navigation">
@@ -101,10 +120,14 @@
         <item name="android:minHeight">72dp</item>
         <item name="itemPaddingTop">8dp</item>
         <item name="itemPaddingBottom">8dp</item>
+        <item name="itemRippleColor">?attr/colorControlHighlight</item>
+        <item name="itemTextColor">@color/paper_ink_nav_label</item>
         <item name="itemTextAppearanceInactive">@style/TextAppearance.PaperInk.Navigation</item>
         <item name="itemTextAppearanceActive">@style/TextAppearance.PaperInk.Navigation.Active</item>
     </style>
     <style name="Widget.PaperInk.NavigationRail" parent="Widget.Tachiyomi.NavigationRail">
+        <item name="itemRippleColor">?attr/colorControlHighlight</item>
+        <item name="itemTextColor">@color/paper_ink_nav_label</item>
         <item name="itemTextAppearanceInactive">@style/TextAppearance.PaperInk.Navigation</item>
         <item name="itemTextAppearanceActive">@style/TextAppearance.PaperInk.Navigation.Active</item>
     </style>
