@@ -333,14 +333,19 @@ def checked(root, resource):
     return any(n.get("checked")=="true" or n.get("selected")=="true" for n in nodes(root,resources=(resource,)))
 
 
+def has_resume(root):
+    # R2 renders the known total from the real fixture: zero-based page 1,
+    # two pages remaining (including current) = displayed Page 2 of 3.
+    return (nodes(root,resources=("resume_title",),texts=(TITLE,))
+            and nodes(root,resources=("resume_chapter",),texts=("Chapter 02",))
+            and nodes(root,resources=("resume_page",),texts=("Page 2 of 3",))
+            and any(n.get("clickable")=="true" and n.get("content-desc")=="Resume A Paper Garden, Chapter 02"
+                    for n in nodes(root,resources=("resume_button",))))
+
+
 def candidate_library_journey(output, width, height, density, report):
     # This is deliberately separate from the matched detail journey. The new
     # library Resume button itself must open real Chapter 02 page 02.
-    def has_resume(root):
-        return (nodes(root,resources=("resume_title",),texts=(TITLE,))
-                and nodes(root,resources=("resume_chapter",),texts=("Chapter 02",))
-                and nodes(root,resources=("resume_page",),texts=("Saved page 2",))
-                and nodes(root,resources=("resume_button",)))
     r=await_ui(has_resume,"library-resume-action",output)
     capture(output,"candidate-library-resume-action",r,width,height,density,report)
     tap(nodes(r,resources=("resume_button",))[0])

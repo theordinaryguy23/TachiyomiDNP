@@ -50,6 +50,17 @@ class VisualTest(unittest.TestCase):
         self.assertEqual(len(native.real_grid_title(root)),1)
         self.assertTrue(native.real_grid_title(root)[0].get("resource-id").endswith("/title"))
 
+    def test_resume_requires_known_total_and_accessible_action(self):
+        def make(page, description, clickable):
+            root=ET.Element("hierarchy")
+            for rid,label in (("resume_title","A Paper Garden"),("resume_chapter","Chapter 02"),("resume_page",page),("resume_button","")):
+                ET.SubElement(root,"node",{"package":native.PACKAGE,"resource-id":native.PACKAGE+":id/"+rid,"text":label,"bounds":"[0,0][96,96]","clickable":clickable if rid=="resume_button" else "false","content-desc":description if rid=="resume_button" else ""})
+            return root
+        self.assertTrue(native.has_resume(make("Page 2 of 3","Resume A Paper Garden, Chapter 02","true")))
+        self.assertFalse(native.has_resume(make("Saved page 2","Resume A Paper Garden, Chapter 02","true")))
+        self.assertFalse(native.has_resume(make("Page 2 of 3","Resume","true")))
+        self.assertFalse(native.has_resume(make("Page 2 of 3","Resume A Paper Garden, Chapter 02","false")))
+
     def test_native_png_filters_rgba(self):
         import zlib
         width,height=30,30
