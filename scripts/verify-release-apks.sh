@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Verify release package identity, version, actual APK signature and signer continuity.
 set -euo pipefail
-directory="${1:?Usage: verify-release-apks.sh apk-directory verified-v1.9.8.apk}"
-baseline="${2:?Usage: verify-release-apks.sh apk-directory verified-v1.9.8.apk}"
+directory="${1:?Usage: verify-release-apks.sh apk-directory verified-v1.9.9.apk}"
+baseline="${2:?Usage: verify-release-apks.sh apk-directory verified-v1.9.9.apk}"
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 version="$(sed -nE 's/^ *const val versionName = "([^"]+)"$/\1/p' "$repo/buildSrc/src/main/kotlin/Dependencies.kt")"
 code="$(sed -nE 's/^ *const val versionCode = ([0-9]+)$/\1/p' "$repo/buildSrc/src/main/kotlin/Dependencies.kt")"
@@ -14,7 +14,7 @@ aapt="$(dirname "$apksigner")/aapt"
 [[ -x "$aapt" ]] || { echo 'aapt not found alongside apksigner' >&2; exit 1; }
 
 # Refuse another APK as a signing baseline, even if it has the same filename.
-printf '%s  %s\n' '01c756feaca93f5d2fc74237586e164313907cc42346f40c8f5ad96a53800126' "$baseline" | sha256sum --check || { echo "Published v1.9.8 baseline digest mismatch" >&2; exit 1; }
+printf '%s  %s\n' '7178f7fc855bb2feec177702a02606cbf9d510abae1d875fa04def436a152fc5' "$baseline" | sha256sum --check || { echo "Published v1.9.9 baseline digest mismatch" >&2; exit 1; }
 
 certificate() {
     local report
@@ -32,7 +32,7 @@ for abi in arm64-v8a armeabi-v7a x86 x86_64 universal; do
     apk="$directory/TachiyomiDNP-$version-release-$abi.apk"
     [[ -s "$apk" ]] || { echo "Missing APK: $apk" >&2; exit 1; }
     [[ "$(certificate "$apk")" == "$expected" ]] || {
-        echo "APK signer does not match published v1.9.8: $apk" >&2
+        echo "APK signer does not match published v1.9.9: $apk" >&2
         exit 1
     }
     package="$("$aapt" dump badging "$apk" | sed -n '1p')"
