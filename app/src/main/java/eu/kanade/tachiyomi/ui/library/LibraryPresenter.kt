@@ -1562,17 +1562,17 @@ class LibraryPresenter(
                                 }.flatten()
                                 .filter { it.isNotBlank() }
                         val distinctTags = tags.distinct()
-                        if (value in randomGroupOfTags && distinctTags.size > 6) {
-                            val shortestTagsSort = distinctTags.sortedBy { it.length }
-                            val offset = random.nextInt(0, distinctTags.size / 2 - 2)
-                            var offset2 = random.nextInt(0, distinctTags.size / 2 - 2)
-                            while (offset2 == offset) {
-                                offset2 = random.nextInt(0, distinctTags.size / 2 - 2)
-                            }
+                        val groupTags = if (value in randomGroupOfTags) {
+                            LibrarySuggestionTags.chooseGroup(distinctTags, random)
+                        } else {
+                            null
+                        }
+                        if (groupTags != null) {
+                            val (first, second) = groupTags
                             if (value == randomGroupOfTagsNormal) {
-                                "${shortestTagsSort[offset]}, " + shortestTagsSort[offset2]
+                                "$first, $second"
                             } else {
-                                "${shortestTagsSort[offset]}, -" + shortestTagsSort[offset2]
+                                "$first, -$second"
                             }
                         } else {
                             val group = tags.groupingBy { it }.eachCount()
