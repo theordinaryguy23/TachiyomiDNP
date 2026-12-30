@@ -131,9 +131,9 @@ class DownloadBottomSheet
         private fun updateDLTitle() {
             val queue = presenter.downloadQueue.snapshot()
             val running = !presenter.downloadManager.isPaused()
-            val overview = DownloadQueueOverview.from(queue.map { it.status }, running)
+            val overview = DownloadQueueOverview.from(queue.asSequence().map { it.status }.asIterable(), running)
             val text = when {
-                queue.isEmpty() -> context.getString(R.string.download_queue)
+                queue.isEmpty() -> context.getString(R.string.paper_ink_download_queue)
                 !running && overview.waiting > 0 -> context.getString(
                     R.string.paper_ink_downloads_paused_summary, overview.waiting, overview.failed,
                 )

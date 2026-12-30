@@ -27,4 +27,7 @@
         <item quantity="one">%d sumber terpasang</item>
         <item quantity="other">%d sumber terpasang</item>
     </plurals>
+    <string name="paper_ink_download_queue">Antrean unduhan</string>
+    <string name="paper_ink_pin_source">Sematkan %1$s</string>
+    <string name="paper_ink_unpin_source">Lepas sematan %1$s</string>
 </resources>

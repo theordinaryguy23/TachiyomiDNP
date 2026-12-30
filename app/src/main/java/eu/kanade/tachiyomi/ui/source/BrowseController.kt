@@ -49,6 +49,7 @@ import eu.kanade.tachiyomi.ui.source.browse.repos.RepoController
 import eu.kanade.tachiyomi.ui.source.globalsearch.GlobalSearchController
 import eu.kanade.tachiyomi.ui.source.health.SourceHealthController
 import eu.kanade.tachiyomi.util.system.dpToPx
+import eu.kanade.tachiyomi.util.system.LocaleHelper
 import eu.kanade.tachiyomi.util.system.getBottomGestureInsets
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.openInBrowser
@@ -839,7 +840,8 @@ class BrowseController :
 
     private fun matchesInstalledSource(item: SourceItem): Boolean =
         installedSourceQuery.isBlank() || runCatching {
-            SourceListFilter.matches(installedSourceQuery, item.source.name, item.source.lang)
+            val language = view?.context?.let { LocaleHelper.getSourceDisplayName(item.source.lang, it) }.orEmpty()
+            SourceListFilter.matches(installedSourceQuery, item.source.name, "${item.source.lang} $language")
         }.getOrDefault(false)
 
     private fun renderInstalledSources(lastUsed: SourceItem? = lastUsedInstalledSource) {

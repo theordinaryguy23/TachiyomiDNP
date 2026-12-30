@@ -25,6 +25,7 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.base.controller.BaseController
 import eu.kanade.tachiyomi.ui.source.SourceListFilter
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
+import eu.kanade.tachiyomi.util.system.LocaleHelper
 import eu.kanade.tachiyomi.util.view.copyToClipboard
 import eu.kanade.tachiyomi.util.view.scrollViewWith
 import kotlinx.coroutines.CancellationException
@@ -90,7 +91,10 @@ class SourceHealthController : BaseController<SourceHealthControllerBinding>() {
                             { it.source.lang },
                         ))
                 }
-                val filtered = rows.filter { SourceListFilter.matches(filter, it.source.name, it.source.lang) }
+                val filtered = rows.filter {
+                    val language = LocaleHelper.getSourceDisplayName(it.source.lang, view.context)
+                    SourceListFilter.matches(filter, it.source.name, "${it.source.lang} $language")
+                }
                 HealthScreen(filtered, incognito, checkingId, rows.size, rows.count { it.observation != null }, filter)
             }.collect { state ->
                 adapter.submitList(state.rows)

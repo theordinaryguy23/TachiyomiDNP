@@ -30,7 +30,7 @@
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/clear_filter"
-        style="?attr/materialButtonTextStyle"
+        style="@style/Theme.Widget.Button.TextButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:minHeight="48dp"
@@ -44,7 +44,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/extensions"
-            style="?attr/materialButtonTextStyle"
+            style="@style/Theme.Widget.Button.TextButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
@@ -54,7 +54,7 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/source_health"
-            style="?attr/materialButtonTextStyle"
+            style="@style/Theme.Widget.Button.TextButton"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"

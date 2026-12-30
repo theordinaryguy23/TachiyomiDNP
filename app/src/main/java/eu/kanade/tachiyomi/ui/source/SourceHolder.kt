@@ -59,7 +59,10 @@ class SourceHolder(
                         ),
                     )
                 compatToolTipText = context.getString(if (isPinned) R.string.unpin else R.string.pin)
-                contentDescription = context.getString(if (isPinned) R.string.unpin else R.string.pin)
+                contentDescription = context.getString(
+                    if (isPinned) R.string.paper_ink_unpin_source else R.string.paper_ink_pin_source,
+                    sourceName,
+                )
                 setIconResource(
                     if (isPinned) {
                         R.drawable.ic_pin_24dp

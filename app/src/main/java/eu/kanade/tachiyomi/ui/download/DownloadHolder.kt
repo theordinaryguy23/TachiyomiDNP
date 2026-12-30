@@ -30,6 +30,9 @@ class DownloadHolder(
     init {
         setDragHandleView(binding.reorder)
         binding.downloadMenu.setOnClickListener { showPopupMenu(it) }
+        // No decorative looping wave; keep actual progress and indeterminate states.
+        binding.downloadProgress.setWavelength(0)
+        binding.downloadProgress.waveAmplitude = 0
     }
 
     private lateinit var download: Download
@@ -88,9 +91,10 @@ class DownloadHolder(
         }
 
         if (binding.downloadStatus.text.toString() != statusText) binding.downloadStatus.text = statusText
-        binding.downloadStatus.setTextColor(ctx.getResourceColor(
+        val statusColor = ctx.getResourceColor(
             if (phase == DownloadPresentation.Phase.FAILED) R.attr.colorError else R.attr.colorOnSurfaceVariant,
-        ))
+        )
+        if (binding.downloadStatus.currentTextColor != statusColor) binding.downloadStatus.setTextColor(statusColor)
         val countText = if (total > 0) ctx.getString(R.string.download_validated_pages, ready, total) else ""
         if (binding.downloadProgressText.text.toString() != countText) {
             binding.downloadProgressText.text = countText
@@ -108,9 +112,6 @@ class DownloadHolder(
             progressBar.visibility = oldVisibility
         }
         val transferring = phase == DownloadPresentation.Phase.TRANSFERRING
-        // Progress remains informative instead of adding a decorative looping wave.
-        progressBar.setWavelength(0)
-        progressBar.waveAmplitude = 0
         if (progressBar.max != 100) progressBar.max = 100
         if (!indeterminate) {
             val progress = download.progress

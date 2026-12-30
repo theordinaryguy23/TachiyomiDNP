@@ -27,4 +27,7 @@
         <item quantity="one">%d installed source</item>
         <item quantity="other">%d installed sources</item>
     </plurals>
+    <string name="paper_ink_download_queue">Download queue</string>
+    <string name="paper_ink_pin_source">Pin %1$s</string>
+    <string name="paper_ink_unpin_source">Unpin %1$s</string>
 </resources>

@@ -13,7 +13,7 @@
     <item
         android:id="@+id/paper_ink_activity_downloads"
         android:icon="@drawable/ic_file_download_24dp"
-        android:title="@string/download_queue"
+        android:title="@string/paper_ink_download_queue"
         app:showAsAction="ifRoom" />
 
     <item
