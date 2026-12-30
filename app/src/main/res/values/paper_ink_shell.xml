@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paper_ink_nav_activity">Activity</string>
+    <string name="paper_ink_theme_light">Paper Light</string>
+    <string name="paper_ink_theme_dark">Ink Dark</string>
+    <string name="paper_ink_theme_selected">Selected</string>
+    <string name="paper_ink_theme_not_selected">Not selected</string>
+    <string name="paper_ink_setting_personalize">Personalize</string>
+    <string name="paper_ink_setting_reading">Reading &amp; library</string>
+    <string name="paper_ink_setting_sources">Sources &amp; tracking</string>
+    <string name="paper_ink_setting_data">Data &amp; privacy</string>
+    <string name="paper_ink_setting_app">App &amp; tools</string>
+    <string name="paper_ink_setting_appearance">Themes, display and navigation</string>
+    <string name="paper_ink_setting_general">Language and app behavior</string>
+    <string name="paper_ink_setting_library">Organize, update and display your collection</string>
+    <string name="paper_ink_setting_reader">Reading modes, controls and gestures</string>
+    <string name="paper_ink_setting_downloads">Storage, offline chapters and downloads</string>
+    <string name="paper_ink_setting_browse">Sources, extensions and browsing</string>
+    <string name="paper_ink_setting_tracking">Manage reading progress services</string>
+    <string name="paper_ink_setting_backup">Keep your library and settings safe</string>
+    <string name="paper_ink_setting_security">App lock and private reading</string>
+    <string name="paper_ink_setting_advanced">Maintenance and diagnostics</string>
+    <string name="paper_ink_setting_about">Version, updates and credits</string>
+    <string name="paper_ink_side_nav_info">Automatic navigation follows the available window width. Use the bottom bar on compact layouts and the side rail on wider layouts; your explicit preference takes priority.</string>
+</resources>

@@ -2,6 +2,8 @@
 <androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="110dp"
     android:layout_height="wrap_content"
+    android:focusable="true"
+    android:importantForAccessibility="yes"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools">
 
@@ -20,6 +22,7 @@
 
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/theme_card_view"
+        android:importantForAccessibility="noHideDescendants"
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:layout_margin="6dp"
@@ -188,7 +191,7 @@
                 android:backgroundTint="?colorOnSecondary"
                 android:layout_width="20dp"
                 android:layout_height="20dp"
-                android:contentDescription="@string/select_all"
+                android:importantForAccessibility="no"
                 android:src="@drawable/ic_check_circle_24dp"
                 app:tint="?attr/colorSecondary"
                 android:layout_marginEnd="4dp"
@@ -200,14 +203,17 @@
 
     <com.google.android.material.textview.MaterialTextView
         android:id="@+id/theme_name_text"
+        android:importantForAccessibility="no"
         android:layout_width="0dp"
-        android:layout_height="32sp"
+        android:layout_height="wrap_content"
+        android:minHeight="32dp"
         android:maxLines="3"
+        android:ellipsize="end"
         android:layout_marginTop="2dp"
         android:textAlignment="center"
         android:layout_marginStart="6dp"
         android:layout_marginEnd="6dp"
-        android:textAppearance="?textAppearanceCaption"
+        android:textAppearance="?textAppearanceBodySmall"
         app:layout_constraintTop_toBottomOf="@id/theme_selected"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent"

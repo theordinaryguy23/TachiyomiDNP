@@ -10,6 +10,7 @@ import android.graphics.Color
 import android.util.AttributeSet
 import android.view.View
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.view.ViewCompat
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import androidx.preference.Preference
@@ -127,6 +128,7 @@ class ThemePreference
 
             binding.themeRecycler.adapter = fastAdapterLight
 
+            binding.themeRecycler.clearOnScrollListeners()
             binding.themeRecycler.addOnScrollListener(
                 object : RecyclerView.OnScrollListener() {
                     override fun onScrolled(
@@ -146,6 +148,7 @@ class ThemePreference
 
             binding.themeRecyclerDark.adapter = fastAdapterDark
 
+            binding.themeRecyclerDark.clearOnScrollListeners()
             binding.themeRecyclerDark.addOnScrollListener(
                 object : RecyclerView.OnScrollListener() {
                     override fun onScrolled(
@@ -249,6 +252,12 @@ class ThemePreference
                         },
                     )
 
+                    binding.root.isSelected = item.isSelected
+                    binding.root.contentDescription = binding.themeNameText.text
+                    ViewCompat.setStateDescription(
+                        binding.root,
+                        context.getString(if (item.isSelected) R.string.paper_ink_theme_selected else R.string.paper_ink_theme_not_selected),
+                    )
                     binding.checkbox.isVisible = item.isSelected
                     binding.themeSelected.isInvisible = !item.isSelected
 
