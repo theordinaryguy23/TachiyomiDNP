@@ -480,8 +480,15 @@ def candidate_library_journey(output, width, height, density, report):
             r=await_ui(predicate,target,output)
         capture(output,"candidate-"+target,r,width,height,density,report)
     tap(seek_shelf(r,"shelf_all",width,output))
-    r=await_ui(lambda t: checked(t,"shelf_all") and has_resume(t) and not nodes(t,resources=("shelf_empty",)),
-               "smart-shelf-reset",output)
+    all_content=lambda t: has_resume(t) and real_grid_title(t) and not nodes(t,resources=("shelf_empty",))
+    r=await_ui(all_content,"smart-shelf-reset-content",output)
+    for _ in range(3):
+        seek_shelf(r,"shelf_all",width,output)
+        r=ui()
+        if all_content(r) and checked(r,"shelf_all"):
+            break
+    else:
+        raise AssertionError("All shelf restored its content but selected chip could not be observed")
     capture(output,"candidate-shelf-all-reset",r,width,height,density,report)
     report["smart_shelves_actual_ui"]={"reading":True,"unread":True,"completed_empty":True,"reset":True}
     # Search by a true title through the existing search card/menu, then clear.
