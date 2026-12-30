@@ -30,7 +30,8 @@ class SettingsMainController :
         with(screen) {
             titleRes = R.string.settings
 
-            val tintColor = context.getResourceColor(R.attr.colorSecondary)
+            // Keep informational settings icons neutral; reserve accent for state and actions.
+            val tintColor = context.getResourceColor(R.attr.colorOnSurfaceVariant)
 
             preferenceCategory {
                 titleRes = R.string.paper_ink_setting_personalize
