@@ -57,6 +57,19 @@ class VisualTest(unittest.TestCase):
         with self.assertRaises(AssertionError):
             policy.preference_repos(ET.fromstring('<map><set name="extension_repos"/><set name="extension_repos"/></map>'))
 
+    def test_browse_toolbar_rejects_duplicate_and_requires_actual_header(self):
+        root=ET.fromstring('<hierarchy><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/toolbar" bounds="[0,0][320,48]"><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/action_filter" clickable="true" bounds="[220,0][260,48]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/action_more" content-desc="More" clickable="true" bounds="[260,0][300,48]"/><node package="eu.kanade.tachiyomi.dnp" content-desc="More options" clickable="true" bounds="[300,0][320,48]"/></node><node package="eu.kanade.tachiyomi.dnp" resource-id="x:id/source_health" text="Source Health Center" clickable="true" enabled="true" bounds="[0,80][320,128]"/><node package="eu.kanade.tachiyomi.dnp" content-desc="More options" clickable="true" bounds="[0,200][40,248]"/></hierarchy>')
+        self.assertEqual(native.browse_toolbar_state(root),{"direct_more":1,"platform_overflow":1,"filter":1,"source_health_header":1})
+        self.assertFalse(native.single_browse_toolbar(root))
+        toolbar=root.find("node[@resource-id='x:id/toolbar']")
+        toolbar.remove(toolbar.find("node[@content-desc='More options']"))
+        self.assertTrue(native.single_browse_toolbar(root))
+        toolbar.remove(toolbar.find("node[@resource-id='x:id/action_more']"))
+        self.assertFalse(native.single_browse_toolbar(root))
+        ET.SubElement(toolbar,"node",{"package":native.PACKAGE,"resource-id":"x:id/action_more","clickable":"true","bounds":"[260,0][300,48]"})
+        root.find("node[@resource-id='x:id/source_health']").set("enabled","false")
+        self.assertFalse(native.single_browse_toolbar(root))
+
     def test_generated_page_marker_is_unique(self):
         self.assertEqual(fixture.PAGE_MARKER,native.EXPECTED_RESUME_MARKER)
         self.assertEqual(len(set(native.MARKERS)),9)

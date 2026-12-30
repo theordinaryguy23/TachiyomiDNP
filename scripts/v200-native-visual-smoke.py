@@ -340,6 +340,65 @@ def open_settings_overflow(output):
     raise AssertionError("Actual Library More action did not open settings menu after bounded taps")
 
 
+def browse_toolbar_state(root):
+    # Only root toolbar descendants. A real Android overflow is labeled
+    # "More options" and has no stable id; unrelated menu actions elsewhere
+    # must not count. Positive visible bounds are enforced by nodes().
+    toolbars=nodes(root,resources=("toolbar",))
+    members=[n for toolbar in toolbars for n in nodes(toolbar)]
+    members=list(dict.fromkeys(members))
+    global_more=[n for n in members if n.get("resource-id","").split("/")[-1]=="action_more"
+                 and n.get("clickable")=="true"]
+    overflow=[n for n in members if n.get("content-desc")=="More options"
+              and n.get("clickable")=="true"]
+    filters=[n for n in members if n.get("resource-id","").split("/")[-1]=="action_filter"
+             and n.get("clickable")=="true"]
+    header=[n for n in nodes(root,resources=("source_health",),texts=("Source Health Center",))
+            if n.get("clickable")=="true" and n.get("enabled","true")=="true"]
+    return {"direct_more":len(global_more),"platform_overflow":len(overflow),
+            "filter":len(filters),"source_health_header":len(header)}
+
+
+def single_browse_toolbar(root):
+    return browse_toolbar_state(root)=={"direct_more":1,"platform_overflow":0,
+                                         "filter":1,"source_health_header":1}
+
+
+def browse_menu_journey(output,width,height,density,report):
+    # Health Center opens offline without initiating any real source request.
+    # Test the actual header and the single direct global More action.
+    r=await_ui(single_browse_toolbar,"browse-single-toolbar",output)
+    time.sleep(.7)
+    r=ui()
+    if not single_browse_toolbar(r):
+        raise AssertionError("Browse toolbar/header changed before actual tap")
+    tap(nodes(r,resources=("source_health",),texts=("Source Health Center",))[0])
+    r=await_ui(lambda t:nodes(t,texts=("Source Health Center",))
+               and nodes(t,resources=("health_summary",))
+               and nodes(t,resources=("search_input",))
+               and nodes(t,resources=("copy_diagnostics",))
+               and nodes(t,resources=("empty",),texts=("No installed online catalogue sources.",)),
+               "browse-health-header-destination",output)
+    capture(output,"candidate-browse-source-health",r,width,height,density,report)
+    report["browse_health_header_opened"]=True
+    adb("shell","input","keyevent","4")
+    r=await_ui(single_browse_toolbar,"browse-back-from-source-health",output)
+    time.sleep(1)
+    r=ui()
+    if not single_browse_toolbar(r):
+        raise AssertionError("Browse lost its single global More affordance")
+    tap(nodes(r,resources=("action_more",),texts=("More",))[0])
+    r=await_ui(lambda t:nodes(t,resources=("settings_item",)),
+               "browse-global-more-menu",output)
+    capture(output,"candidate-browse-global-more",r,width,height,density,report)
+    tap(nodes(r,resources=("settings_item",))[0])
+    r=await_ui(lambda t:nodes(t,texts=("Search settings",)) or
+               nodes(t,resources=("action_search",)) and nodes(t,texts=("Settings",)),
+               "browse-global-more-settings",output)
+    report["browse_global_more_settings_opened"]=True
+    return r
+
+
 def via_nav(root, ids, fallback_action=None):
     matches = nodes(root, resources=ids)
     if matches:
@@ -786,14 +845,20 @@ def run_case(output, phase, label, width, height, density, font, night, full):
     report["browse_navigation"]=via_nav(r,("nav_browse",),"SHOW_BROWSE")
     r=await_ui(lambda root: nodes(root,resources=("browse_layout","browse_frame_layout","source_recycler")),
                "browse",output)
+    if phase=="candidate":
+        r=await_ui(single_browse_toolbar,"browse-single-direct-more",output)
+    report["browse_toolbar"]=browse_toolbar_state(r)
     capture(output,"browse",r,width,height,density,report)
     if full:
-        launch_library()
-        r=open_settings_overflow(output)
-        tap(nodes(r,resources=("settings_item",))[0])
-        r=await_ui(lambda root:nodes(root,texts=("Search settings",)) or
-                   nodes(root,resources=("action_search",)) and nodes(root,texts=("Settings",)),
-                   "settings",output)
+        if phase=="candidate":
+            r=browse_menu_journey(output,width,height,density,report)
+        else:
+            launch_library()
+            r=open_settings_overflow(output)
+            tap(nodes(r,resources=("settings_item",))[0])
+            r=await_ui(lambda root:nodes(root,texts=("Search settings",)) or
+                       nodes(root,resources=("action_search",)) and nodes(root,texts=("Settings",)),
+                       "settings",output)
         capture(output,"settings",r,width,height,density,report)
     (output/"evidence.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
 
