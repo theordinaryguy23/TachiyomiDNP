@@ -1,0 +1,62 @@
+name: Approved v2.0.1 publication dispatch
+on:
+  push:
+    branches: [ops/publish-v2.0.1]
+    paths: ['.github/workflows/approve-v201.yml']
+permissions:
+  contents: read
+concurrency:
+  group: approved-v201-publication
+  cancel-in-progress: false
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TARGET: 4132f10df69614c11b6b533d1e288db4bfd70f00
+      CANDIDATE: a054b83f65fed8893d157acfb589ecfd6263c148
+      EXPECTED_TREE: bec07d4672fcd05d6231715ab92bb2c11722c62c
+      PR_RUN: '52774909131'
+      RC_RUN: '52774906979'
+      ARTIFACT: '18254045312'
+      ARTIFACT_DIGEST: 'sha256:ec7a6a5dfa67ed269aee178403feb71fd3b83c0638c59777a49caf29993267e7'
+      ARM64_ARTIFACT: '18252862269'
+      ARM64_DIGEST: 'sha256:671d4ee2bf5695f22794cc9730c49b704e1bb9fe8a874d6b6c42393b32c1b50b'
+    steps:
+      - name: Verify exact approved hotfix, strict QA, signed v2.0.0 upgrade
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          test "$repo" = theordinaryguy23/TachiyomiDNP
+          test "$(gh api "repos/$repo/git/ref/heads/main" --jq '.object.sha')" = "$TARGET"
+          test "$(gh api "repos/$repo/git/commits/$CANDIDATE" --jq '.tree.sha')" = "$EXPECTED_TREE"
+          test "$(gh api "repos/$repo/git/commits/$TARGET" --jq '.tree.sha')" = "$EXPECTED_TREE"
+          gh api "repos/$repo/pulls/19" | jq -e --arg c "$CANDIDATE" --arg t "$TARGET" '.merged == true and .head.sha == $c and .merge_commit_sha == $t'
+          for run in "$PR_RUN" "$RC_RUN"; do
+            gh api "repos/$repo/actions/runs/$run" | jq -e --arg s "$CANDIDATE" '.head_sha == $s and .status == "completed" and .conclusion == "success"'
+          done
+          gh api "repos/$repo/actions/runs/$PR_RUN/jobs?per_page=100" |
+            jq -e '[.jobs[] | select(.name == "build" or .name == "debug-upgrade-smoke" or .name == "native-visual-regression")] | length == 3 and all(.conclusion == "success")'
+          gh api "repos/$repo/actions/runs/$RC_RUN/jobs?per_page=100" |
+            jq -e '[.jobs[] | select(.name == "build" or .name == "debug-upgrade-smoke" or .name == "native-visual-regression" or .name == "signed-candidate" or .name == "signed-upgrade-smoke")] | length == 5 and all(.conclusion == "success")'
+          gh api "repos/$repo/actions/artifacts/$ARTIFACT" |
+            jq -e --arg s "$CANDIDATE" --argjson run "$RC_RUN" --arg d "$ARTIFACT_DIGEST" '.name == "signed-android-candidate" and .expired == false and .digest == $d and .workflow_run.head_sha == $s and .workflow_run.id == $run'
+          gh api "repos/$repo/actions/artifacts/$ARM64_ARTIFACT" |
+            jq -e --arg s "$CANDIDATE" --argjson run "$RC_RUN" --arg d "$ARM64_DIGEST" '.name == "signed-android-arm64-candidate" and .expired == false and .digest == $d and .workflow_run.head_sha == $s and .workflow_run.id == $run'
+          if gh release view v2.0.1 --repo "$repo" >/dev/null 2>&1; then
+            echo 'Release already exists; refuse duplicate.' >&2
+            exit 1
+          fi
+          if gh api "repos/$repo/git/ref/tags/v2.0.1" > "$RUNNER_TEMP/existing-tag.json" 2>/dev/null; then
+            jq -e --arg target "$TARGET" '.object.type=="commit" and .object.sha==$target' "$RUNNER_TEMP/existing-tag.json"
+          else
+            gh api --method POST "repos/$repo/git/refs" -f ref=refs/tags/v2.0.1 -f sha="$TARGET" --jq '.object.sha'
+          fi
+          test "$(gh api "repos/$repo/git/ref/tags/v2.0.1" --jq '.object.sha')" = "$TARGET"
+          gh workflow run build.yml --repo "$repo" --ref v2.0.1 -f create_release=true -f prerelease=false
+          echo 'Existing supervised release workflow dispatched against approved tag; no APK published by this job.'
