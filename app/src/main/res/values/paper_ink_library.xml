@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paper_ink_continue_reading">Continue reading</string>
+    <string name="paper_ink_resume">Resume</string>
+    <string name="paper_ink_resume_page">Saved page %1$d</string>
+    <string name="paper_ink_resume_page_total">Page %1$d of %2$d</string>
+    <string name="paper_ink_resume_description">Resume %1$s, %2$s</string>
+    <string name="paper_ink_resume_unavailable">Reading position is no longer available. Pick a chapter from the library.</string>
+    <string name="paper_ink_shelf_all">All</string>
+    <string name="paper_ink_shelf_reading">Reading</string>
+    <string name="paper_ink_shelf_unread">Unread</string>
+    <string name="paper_ink_shelf_downloaded">Downloaded</string>
+    <string name="paper_ink_shelf_completed">Completed</string>
+    <string name="paper_ink_shelf_empty">No titles match this shelf and the current filters. Choose All or change filters.</string>
+    <string name="paper_ink_clear_shelf_to_reorder">Choose All before changing manual category order.</string>
+    <string name="paper_ink_library_progress">%1$d of %2$d chapters read</string>
+</resources>

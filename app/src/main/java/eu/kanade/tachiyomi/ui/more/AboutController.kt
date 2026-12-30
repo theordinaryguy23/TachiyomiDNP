@@ -133,11 +133,17 @@ class AboutController : SettingsController() {
 
             preferenceCategory {
                 preference {
+                    key = "pref_about_support_development"
+                    titleRes = R.string.paper_ink_support_development
+                    summary = context.getString(R.string.paper_ink_support_development_summary)
+                    onClick { openInBrowser("https://ko-fi.com/theordinaryguy23") }
+                }
+                preference {
                     key = "pref_about_help_translate"
                     titleRes = R.string.help_translate
 
                     onClick {
-                        openInBrowser("https://github.com/theordinaryguy23/TachiyomiDNP/wiki")
+                        openInBrowser("https://github.com/theordinaryguy23/TachiyomiDNP/blob/main/CONTRIBUTING.md")
                     }
                 }
                 preference {
@@ -145,7 +151,7 @@ class AboutController : SettingsController() {
                     titleRes = R.string.helpful_translation_links
 
                     onClick {
-                        openInBrowser("https://tachiyomi.org/help/contribution/#translation")
+                        openInBrowser("https://github.com/theordinaryguy23/TachiyomiDNP/tree/main/app/src/main/res")
                     }
                 }
                 preference {

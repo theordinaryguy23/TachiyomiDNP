@@ -136,8 +136,9 @@ class FilteredLibraryController(
     override fun onNextLibraryUpdate(
         mangaMap: List<LibraryItem>,
         freshStart: Boolean,
+        refreshResume: Boolean,
     ) {
-        super.onNextLibraryUpdate(mangaMap, freshStart)
+        super.onNextLibraryUpdate(mangaMap, freshStart, refreshResume)
         activity?.invalidateOptionsMenu()
     }
 

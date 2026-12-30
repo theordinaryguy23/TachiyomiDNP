@@ -7,7 +7,7 @@ import android.app.assist.AssistContent
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
-import android.content.ComponentCallbacks2
+import android.animation.ValueAnimator
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -128,10 +128,10 @@ import eu.kanade.tachiyomi.util.system.launchUI
 import eu.kanade.tachiyomi.util.system.materialAlertDialog
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import eu.kanade.tachiyomi.util.system.rootWindowInsetsCompat
-import eu.kanade.tachiyomi.util.system.spToPx
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.withUIContext
 import eu.kanade.tachiyomi.util.view.collapse
+import eu.kanade.tachiyomi.util.view.expand
 import eu.kanade.tachiyomi.util.view.compatToolTipText
 import eu.kanade.tachiyomi.util.view.doOnApplyWindowInsetsCompat
 import eu.kanade.tachiyomi.util.view.hide
@@ -144,6 +144,7 @@ import eu.kanade.tachiyomi.widget.doOnStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
@@ -151,7 +152,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -308,10 +308,10 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         wic.isAppearanceLightStatusBars = lightStatusBar
         wic.isAppearanceLightNavigationBars = lightStatusBar
 
-        binding.appBar.setBackgroundColor(contextCompatColor(R.color.surface_alpha))
+        binding.appBar.setBackgroundColor(getResourceColor(R.attr.colorSurface))
         ViewCompat.setBackgroundTintList(
             binding.readerNav.root,
-            ColorStateList.valueOf(contextCompatColor(R.color.surface_alpha)),
+            ColorStateList.valueOf(getResourceColor(R.attr.colorSurface)),
         )
 
         backPressedCallback =
@@ -510,7 +510,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        if (ReaderMemoryPressure.shouldClearImageCache(level)) {
             // Clear Coil memory cache when system is low on memory
             coil.Coil.imageLoader(this).memoryCache?.clear()
         }
@@ -547,6 +547,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     }
 
     override fun onPrepareOptionsMenu(menu: Menu): Boolean {
+        menu.findItem(R.id.action_reader_immersive)?.isChecked = preferences.fullscreen().get()
         val splitItem = menu.findItem(R.id.action_shift_double_page)
         splitItem?.isVisible = ((viewer as? PagerViewer)?.config?.doublePages ?: false) && !canShowSplitAtBottom()
         binding.chaptersSheet.shiftPageButton.isVisible = ((viewer as? PagerViewer)?.config?.doublePages ?: false) && canShowSplitAtBottom()
@@ -597,14 +598,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     else -> R.drawable.ic_single_page_24dp
                 },
             )
-        with(binding.readerNav) {
-            listOf(leftPageText, rightPageText).forEach {
-                it.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                    val isCurrent = (viewer is R2LPagerViewer).xor(it === leftPageText)
-                    width = if (isDoublePage && isCurrent) 48.spToPx else 32.spToPx
-                }
-            }
-        }
+
     }
 
     private fun updateOrientationShortcut(preference: Int) {
@@ -707,6 +701,19 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             R.id.action_shift_double_page -> {
                 shiftDoublePages()
                 manuallyShiftedPages = true
+            }
+            R.id.action_reader_chapters -> {
+                binding.chaptersSheet.root.sheetBehavior?.expand()
+            }
+            R.id.action_reader_immersive -> {
+                preferences.fullscreen().set(!preferences.fullscreen().get())
+                invalidateOptionsMenu()
+            }
+            R.id.action_reader_hide_controls -> {
+                setMenuVisibility(false)
+            }
+            R.id.action_reader_settings -> {
+                TabbedReaderSettingsSheet(this).show()
             }
             else -> return super.onOptionsItemSelected(item)
         }
@@ -842,11 +849,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
     private fun initializeMenu() {
         // Set binding.toolbar
         setSupportActionBar(binding.toolbar)
-        val primaryColor =
-            ColorUtils.setAlphaComponent(
-                getResourceColor(R.attr.colorSurface),
-                200,
-            )
+        // The controls sit over arbitrary art. An opaque semantic surface keeps contrast consistent.
+        val primaryColor = getResourceColor(R.attr.colorSurface)
         binding.appBar.setBackgroundColor(primaryColor)
         window.statusBarColor = Color.TRANSPARENT
         supportActionBar?.setDisplayHomeAsUpEnabled(true)
@@ -1045,7 +1049,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         }
         binding.chaptersSheet.root.sheetBehavior
             ?.isGestureInsetBottomIgnored = true
-        val peek = 50.dpToPx
+        val peek = 64.dpToPx
         lastVis = window.decorView.rootWindowInsetsCompat?.isVisible(statusBars()) ?: false
         var firstPass = true
         binding.readerLayout.doOnApplyWindowInsetsCompat { v, insets, _ ->
@@ -1146,6 +1150,8 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 }
                 loadChapter(adjChapter)
             } else {
+                // No target means there is no scrolling operation to wait for.
+                isScrollingThroughPagesOrChapters = false
                 toast(
                     if (getNextChapter) {
                         R.string.theres_no_next_chapter
@@ -1283,15 +1289,12 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 window.navigationBarColor = Color.TRANSPARENT
             }
             if (animate && oldVisibility != menuVisible) {
-                if (!menuTemporarilyVisible) {
+                if (!menuTemporarilyVisible && ValueAnimator.areAnimatorsEnabled()) {
                     val toolbarAnimation = AnimationUtils.loadAnimation(this, R.anim.enter_from_top)
                     toolbarAnimation.doOnStart {
                         window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
                     }
-                    toolbarAnimation.doOnEnd { delayTitleScroll() }
                     binding.appBar.startAnimation(toolbarAnimation)
-                } else {
-                    delayTitleScroll()
                 }
                 binding.chaptersSheet.chaptersBottomSheet.sheetBehavior
                     ?.collapse()
@@ -1303,19 +1306,19 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             }
 
             if (animate && binding.appBar.isVisible) {
-                val toolbarAnimation = AnimationUtils.loadAnimation(this, R.anim.exit_to_top)
-                toolbarAnimation.doOnEnd {
+                if (ValueAnimator.areAnimatorsEnabled()) {
+                    val toolbarAnimation = AnimationUtils.loadAnimation(this, R.anim.exit_to_top)
+                    toolbarAnimation.doOnEnd { binding.appBar.isVisible = false }
+                    binding.appBar.startAnimation(toolbarAnimation)
+                } else {
                     binding.appBar.isVisible = false
-                    stopTitleScroll()
                 }
-                binding.appBar.startAnimation(toolbarAnimation)
                 binding.chaptersSheet.chaptersBottomSheet.sheetBehavior
                     ?.isHideable = true
                 binding.chaptersSheet.chaptersBottomSheet.sheetBehavior
                     ?.hide()
             } else if (!animate) {
                 binding.appBar.isVisible = false
-                stopTitleScroll()
             }
         }
         menuTemporarilyVisible = false
@@ -1487,9 +1490,14 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             indexPageToShift = null
         }
         val currentChapterPageCount = viewerChapters.currChapter.pages?.size ?: 1
+        binding.readerNav.pageSeekbar.isEnabled = currentChapterPageCount > 1
         binding.readerNav.root.visibility =
             when {
-                currentChapterPageCount == 1 -> View.GONE
+                !ReaderNavigationPolicy.shouldShow(
+                    currentChapterPageCount,
+                    viewerChapters.prevChapter != null,
+                    viewerChapters.nextChapter != null,
+                ) -> View.GONE
                 binding.chaptersSheet.root.sheetBehavior
                     .isCollapsed() -> View.VISIBLE
                 else -> View.INVISIBLE
@@ -1506,28 +1514,57 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
             chapter.preferredChapterName(this, viewModel.manga!!, preferences)
 
         listOfNotNull(getTitleTextView(), getSubtitleTextView()).forEach { textView ->
-            textView.ellipsize = TextUtils.TruncateAt.MARQUEE
-            textView.marqueeRepeatLimit = -1
+            // Static, readable identity instead of a looping marquee.
+            textView.ellipsize = TextUtils.TruncateAt.END
             textView.isSingleLine = true
-            textView.isFocusable = true
-            textView.isFocusableInTouchMode = true
-            textView.isHorizontalFadingEdgeEnabled = true
-            textView.setFadingEdgeLength(16.dpToPx)
-            textView.setHorizontallyScrolling(true)
+            textView.isHorizontalFadingEdgeEnabled = false
+            textView.isSelected = false
+            textView.setHorizontallyScrolling(false)
         }
 
-        if (viewerChapters.nextChapter == null && viewerChapters.prevChapter == null) {
-            binding.readerNav.leftChapter.isVisible = false
-            binding.readerNav.rightChapter.isVisible = false
-        } else if (viewer is R2LPagerViewer) {
-            binding.readerNav.leftChapter.alpha = if (viewerChapters.nextChapter != null) 1f else 0.5f
-            binding.readerNav.rightChapter.alpha = if (viewerChapters.prevChapter != null) 1f else 0.5f
-        } else {
-            binding.readerNav.rightChapter.alpha = if (viewerChapters.nextChapter != null) 1f else 0.5f
-            binding.readerNav.leftChapter.alpha = if (viewerChapters.prevChapter != null) 1f else 0.5f
-        }
+        updateAdjacentChapterControls(viewerChapters)
         if (didTransitionFromChapter) {
             MainActivity.chapterIdToExitTo = viewerChapters.currChapter.chapter.id ?: 0L
+        }
+    }
+
+    /** A one-page chapter still needs chapter navigation if neighbors exist. */
+    internal fun shouldShowReaderNav(): Boolean =
+        viewModel.state.value.viewerChapters?.let { chapters ->
+            ReaderNavigationPolicy.shouldShow(
+                chapters.currChapter.pages?.size ?: 1,
+                chapters.prevChapter != null,
+                chapters.nextChapter != null,
+            )
+        } ?: false
+
+    private fun updateAdjacentChapterControls(chapters: ViewerChapters) {
+        val hasNeighbors = chapters.prevChapter != null || chapters.nextChapter != null
+        val rtl = viewer is R2LPagerViewer
+        val sides = ReaderNavigationPolicy.sides(
+            rtl,
+            chapters.prevChapter != null,
+            chapters.nextChapter != null,
+        )
+        with(binding.readerNav) {
+            leftChapter.isVisible = hasNeighbors
+            rightChapter.isVisible = hasNeighbors
+            leftChapter.alpha = if (sides.leftAvailable) 1f else 0.5f
+            rightChapter.alpha = if (sides.rightAvailable) 1f else 0.5f
+            leftChapter.contentDescription = getString(
+                if (rtl) {
+                    if (sides.leftAvailable) R.string.next_chapter else R.string.theres_no_next_chapter
+                } else {
+                    if (sides.leftAvailable) R.string.previous_chapter else R.string.theres_no_previous_chapter
+                },
+            )
+            rightChapter.contentDescription = getString(
+                if (rtl) {
+                    if (sides.rightAvailable) R.string.previous_chapter else R.string.theres_no_previous_chapter
+                } else {
+                    if (sides.rightAvailable) R.string.next_chapter else R.string.theres_no_next_chapter
+                },
+            )
         }
     }
 
@@ -1545,20 +1582,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 .toList()
         return if (textViews.isEmpty()) null else Collections.max(textViews, viewTopComparator)
     }
-
-    private fun delayTitleScroll() {
-        val list = listOfNotNull(getTitleTextView(), getSubtitleTextView())
-        if (list.isNotEmpty()) {
-            scope.launchUI {
-                delay(1000)
-                if (menuVisible) {
-                    list.forEach { it.isSelected = true }
-                }
-            }
-        }
-    }
-
-    private fun stopTitleScroll() = listOfNotNull(getTitleTextView(), getSubtitleTextView()).forEach { it.isSelected = false }
 
     /**
      * Called from the view model if the initial load couldn't load the pages of the chapter. In
@@ -1578,8 +1601,7 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      */
     private fun setProgressDialog(show: Boolean) {
         if (!show) {
-            binding.readerNav.leftChapter.isVisible = true
-            binding.readerNav.rightChapter.isVisible = true
+            viewModel.state.value.viewerChapters?.let(::updateAdjacentChapterControls)
 
             binding.readerNav.leftProgress.isVisible = false
             binding.readerNav.rightProgress.isVisible = false
@@ -1652,10 +1674,14 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         binding.pageNumber.text = if (resources.isLTR) "$currentPage/$totalPages" else "$totalPages/$currentPage"
         if (viewer is R2LPagerViewer) {
             binding.readerNav.rightPageText.text = currentPage
+            binding.readerNav.rightPageText.contentDescription = getString(R.string.paper_ink_current_page, currentPage)
             binding.readerNav.leftPageText.text = totalPages
+            binding.readerNav.leftPageText.contentDescription = getString(R.string.paper_ink_total_pages, totalPages)
         } else {
             binding.readerNav.leftPageText.text = currentPage
+            binding.readerNav.leftPageText.contentDescription = getString(R.string.paper_ink_current_page, currentPage)
             binding.readerNav.rightPageText.text = totalPages
+            binding.readerNav.rightPageText.contentDescription = getString(R.string.paper_ink_total_pages, totalPages)
         }
         if (binding.chaptersSheet.chaptersBottomSheet.selectedChapterId != page.chapter.chapter.id) {
             binding.chaptersSheet.chaptersBottomSheet.refreshList()
@@ -1773,9 +1799,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
      * Called from the viewer when the given [chapter] should be preloaded. It should be called when
      * the viewer is reaching the beginning or end of a chapter or the transition page is active.
      */
-    fun requestPreloadChapter(chapter: ReaderChapter) {
+    fun requestPreloadChapter(chapter: ReaderChapter, explicitRetry: Boolean = false) {
         lifecycleScope.launch {
-            viewModel.preloadChapter(chapter)
+            viewModel.preloadChapter(chapter, explicitRetry)
         }
     }
 
@@ -1985,11 +2011,13 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                     )
             }
             binding.appBar.isVisible = true
-            val toolbarAnimation = AnimationUtils.loadAnimation(this, R.anim.enter_from_top)
-            toolbarAnimation.doOnStart {
-                window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            if (ValueAnimator.areAnimatorsEnabled()) {
+                val toolbarAnimation = AnimationUtils.loadAnimation(this, R.anim.enter_from_top)
+                toolbarAnimation.doOnStart {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+                }
+                binding.appBar.startAnimation(toolbarAnimation)
             }
-            binding.appBar.startAnimation(toolbarAnimation)
         } else if (!visible && (menuTemporarilyVisible || menuVisible)) {
             if (menuTemporarilyVisible && !menuVisible) {
                 setMenuVisibility(false)
@@ -2108,12 +2136,29 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
 
             preferences.keepScreenOn().asImmediateFlowIn(scope) { setKeepScreenOn(it) }
 
-            preferences.customBrightness().asImmediateFlowIn(scope) { setCustomBrightness(it) }
+            scope.launch {
+                observeReaderVisualPreference(
+                    enabled = preferences.customBrightness().asFlow(),
+                    values = preferences.customBrightnessValue().asFlow(),
+                    isEnabled = { preferences.customBrightness().get() },
+                    currentValue = { preferences.customBrightnessValue().get() },
+                    apply = ::setCustomBrightnessValue,
+                    disable = { setCustomBrightnessValue(0) },
+                )
+            }
 
-            preferences.colorFilter().asImmediateFlowIn(scope) { setColorFilter(it) }
-
-            preferences.colorFilterMode().asImmediateFlowIn(scope) {
-                setColorFilter(preferences.colorFilter().get())
+            scope.launch {
+                observeReaderVisualPreference(
+                    enabled = preferences.colorFilter().asFlow(),
+                    values = combine(
+                        preferences.colorFilterValue().asFlow(),
+                        preferences.colorFilterMode().asFlow(),
+                    ) { value, mode -> value to mode },
+                    isEnabled = { preferences.colorFilter().get() },
+                    currentValue = { preferences.colorFilterValue().get() to preferences.colorFilterMode().get() },
+                    apply = { (value, mode) -> setColorFilterValue(value, mode) },
+                    disable = { binding.colorOverlay.isVisible = false },
+                )
             }
 
             merge(preferences.grayscale().asFlow(), preferences.invertedColors().asFlow())
@@ -2177,38 +2222,6 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             } else {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            }
-        }
-
-        /**
-         * Sets the custom brightness overlay according to [enabled].
-         */
-        private fun setCustomBrightness(enabled: Boolean) {
-            if (enabled) {
-                preferences
-                    .customBrightnessValue()
-                    .asFlow()
-                    .sample(100)
-                    .onEach { setCustomBrightnessValue(it) }
-                    .launchIn(scope)
-            } else {
-                setCustomBrightnessValue(0)
-            }
-        }
-
-        /**
-         * Sets the color filter overlay according to [enabled].
-         */
-        private fun setColorFilter(enabled: Boolean) {
-            if (enabled) {
-                preferences
-                    .colorFilterValue()
-                    .asFlow()
-                    .sample(100)
-                    .onEach { setColorFilterValue(it) }
-                    .launchIn(scope)
-            } else {
-                binding.colorOverlay.isVisible = false
             }
         }
 
@@ -2289,9 +2302,9 @@ class ReaderActivity : BaseActivity<ReaderActivityBinding>() {
         /**
          * Sets the color filter [value].
          */
-        private fun setColorFilterValue(value: Int) {
+        private fun setColorFilterValue(value: Int, mode: Int) {
             binding.colorOverlay.isVisible = true
-            binding.colorOverlay.setFilterColor(value, preferences.colorFilterMode().get())
+            binding.colorOverlay.setFilterColor(value, mode)
         }
 
         private fun setLayerPaint(

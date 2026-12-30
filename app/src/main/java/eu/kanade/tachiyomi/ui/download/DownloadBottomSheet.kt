@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.download.DownloadJob
@@ -22,7 +23,6 @@ import eu.kanade.tachiyomi.databinding.DownloadBottomSheetBinding
 import eu.kanade.tachiyomi.ui.extension.ExtensionDividerItemDecoration
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.recents.RecentsController
-import eu.kanade.tachiyomi.util.chapter.ChapterUtil.Companion.preferredChapterName
 import eu.kanade.tachiyomi.util.view.collapse
 import eu.kanade.tachiyomi.util.view.doOnApplyWindowInsetsCompat
 import eu.kanade.tachiyomi.util.view.expand
@@ -129,19 +129,16 @@ class DownloadBottomSheet
         }
 
         private fun updateDLTitle() {
-            val queue = presenter.downloadQueue
-            val active = queue.firstOrNull { it.status == Download.State.DOWNLOADING }
+            val queue = presenter.downloadQueue.snapshot()
+            val running = !presenter.downloadManager.isPaused()
+            val overview = DownloadQueueOverview.from(queue.asSequence().map { it.status }.asIterable(), running)
             val text = when {
-                !presenter.downloadManager.isPaused() && active != null ->
-                    resources.getString(
-                        R.string.downloading_,
-                        active.chapter.preferredChapterName(context, active.manga, preferences),
-                    )
-                queue.isEmpty() -> context.getString(R.string.download_queue)
-                else -> resources.getString(
-                    R.string.download_queue_summary,
-                    queue.count { it.status == Download.State.QUEUE || it.status == Download.State.DOWNLOADING },
-                    queue.count { it.status == Download.State.ERROR },
+                queue.isEmpty() -> context.getString(R.string.paper_ink_download_queue)
+                !running && overview.waiting > 0 -> context.getString(
+                    R.string.paper_ink_downloads_paused_summary, overview.waiting, overview.failed,
+                )
+                else -> context.getString(
+                    R.string.paper_ink_downloads_summary, overview.active, overview.waiting, overview.failed,
                 )
             }
             if (binding.titleText.text.toString() != text) binding.titleText.text = text
@@ -272,7 +269,12 @@ class DownloadBottomSheet
         fun onOptionsItemSelected(item: MenuItem): Boolean {
             when (item.itemId) {
                 R.id.clear_queue -> {
-                    presenter.stopDownloads()
+                    MaterialAlertDialogBuilder(context)
+                        .setTitle(R.string.paper_ink_clear_queue_title)
+                        .setMessage(R.string.paper_ink_clear_queue_message)
+                        .setNegativeButton(R.string.cancel, null)
+                        .setPositiveButton(R.string.paper_ink_clear_queue_title) { _, _ -> presenter.stopDownloads() }
+                        .show()
                 }
                 R.id.newest, R.id.oldest -> {
                     reorderQueue({ it.download.chapter.date_upload }, item.itemId == R.id.newest)

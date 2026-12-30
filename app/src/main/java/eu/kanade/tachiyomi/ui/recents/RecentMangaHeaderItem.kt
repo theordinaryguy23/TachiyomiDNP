@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.recents
 
 import android.view.View
+import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.davidea.flexibleadapter.items.AbstractHeaderItem
@@ -53,6 +54,7 @@ class RecentMangaHeaderItem(
         private val binding = RecentsHeaderItemBinding.bind(view)
 
         fun bind(recentsType: Int) {
+            ViewCompat.setAccessibilityHeading(binding.title, true)
             binding.title.setText(
                 when (recentsType) {
                     CONTINUE_READING -> R.string.continue_reading

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paper_ink_continue_reading">Lanjutkan membaca</string>
+    <string name="paper_ink_resume">Lanjutkan</string>
+    <string name="paper_ink_resume_page">Halaman tersimpan %1$d</string>
+    <string name="paper_ink_resume_page_total">Halaman %1$d dari %2$d</string>
+    <string name="paper_ink_resume_description">Lanjutkan %1$s, %2$s</string>
+    <string name="paper_ink_resume_unavailable">Posisi baca tidak tersedia lagi. Pilih bab dari pustaka.</string>
+    <string name="paper_ink_shelf_all">Semua</string>
+    <string name="paper_ink_shelf_reading">Sedang dibaca</string>
+    <string name="paper_ink_shelf_unread">Belum dibaca</string>
+    <string name="paper_ink_shelf_downloaded">Terunduh</string>
+    <string name="paper_ink_shelf_completed">Tamat</string>
+    <string name="paper_ink_shelf_empty">Tidak ada judul yang cocok dengan rak dan filter saat ini. Pilih Semua atau ubah filter.</string>
+    <string name="paper_ink_clear_shelf_to_reorder">Pilih Semua sebelum mengubah urutan kategori manual.</string>
+    <string name="paper_ink_library_progress">%1$d dari %2$d bab dibaca</string>
+</resources>

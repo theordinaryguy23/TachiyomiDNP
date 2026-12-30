@@ -121,8 +121,8 @@ class RecentMangaHolder(
             !item.mch.manga.isLocal()
 
         binding.cardLayout.updateLayoutParams<ConstraintLayout.LayoutParams> {
-            height = (if (isSmallUpdates) 40 else 80).dpToPx
-            width = (if (isSmallUpdates) 40 else 60).dpToPx
+            height = (if (isSmallUpdates) 48 else 80).dpToPx
+            width = (if (isSmallUpdates) 48 else 60).dpToPx
         }
         listOf(binding.title, binding.subtitle).forEach {
             it.updateLayoutParams<ConstraintLayout.LayoutParams> {
@@ -142,7 +142,7 @@ class RecentMangaHolder(
                 topToBottom = -1
                 topToTop = R.id.card_layout
                 bottomToBottom = R.id.card_layout
-                topMargin = 4.dpToPx
+                topMargin = 0
             } else {
                 topToTop = -1
                 topToBottom = R.id.subtitle

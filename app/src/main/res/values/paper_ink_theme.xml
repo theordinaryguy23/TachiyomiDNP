@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <attr name="paperInkInlineHeading" format="boolean" />
+    <!-- New theme name allows legacy saved themes, including DEFAULT and MONET, to stay valid. -->
+    <style name="Theme.Tachiyomi.PaperInk" parent="Theme.Base">
+        <item name="colorPrimary">@color/paper_ink_primary</item>
+        <item name="colorOnPrimary">@color/paper_ink_on_primary</item>
+        <item name="colorPrimaryContainer">@color/paper_ink_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/paper_ink_on_primary_container</item>
+        <item name="colorPrimaryInverse">@color/paper_ink_inverse_primary</item>
+        <item name="colorSecondary">@color/paper_ink_secondary</item>
+        <item name="colorOnSecondary">@color/paper_ink_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/paper_ink_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/paper_ink_on_secondary_container</item>
+        <item name="colorSecondaryVariant">@color/paper_ink_secondary_variant</item>
+        <item name="colorTertiary">@color/paper_ink_tertiary</item>
+        <item name="colorOnTertiary">@color/paper_ink_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/paper_ink_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/paper_ink_on_tertiary_container</item>
+        <item name="colorSurface">@color/paper_ink_surface</item>
+        <item name="colorOnSurface">@color/paper_ink_on_surface</item>
+        <item name="colorSurfaceVariant">@color/paper_ink_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/paper_ink_on_surface_variant</item>
+        <item name="colorSurfaceDim">@color/paper_ink_surface_dim</item>
+        <item name="colorSurfaceBright">@color/paper_ink_surface_bright</item>
+        <item name="colorSurfaceContainerLowest">@color/paper_ink_surface_container_lowest</item>
+        <item name="colorSurfaceContainerLow">@color/paper_ink_surface_container_low</item>
+        <item name="colorSurfaceContainer">@color/paper_ink_surface_container</item>
+        <item name="colorSurfaceContainerHigh">@color/paper_ink_surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/paper_ink_surface_container_highest</item>
+        <item name="colorOutline">@color/paper_ink_outline</item>
+        <item name="colorOutlineVariant">@color/paper_ink_outline_variant</item>
+        <item name="colorSurfaceInverse">@color/paper_ink_inverse_surface</item>
+        <item name="colorOnSurfaceInverse">@color/paper_ink_inverse_on_surface</item>
+        <item name="colorError">@color/paper_ink_error</item>
+        <item name="colorOnError">@color/paper_ink_on_error</item>
+        <item name="colorErrorContainer">@color/paper_ink_error_container</item>
+        <item name="colorOnErrorContainer">@color/paper_ink_on_error_container</item>
+        <item name="background">@color/paper_ink_surface</item>
+        <item name="colorOnBackground">@color/paper_ink_on_surface</item>
+        <item name="colorPrimaryVariant">@color/paper_ink_surface_container</item>
+        <item name="readerBackground">@color/paper_ink_surface_container</item>
+        <item name="colorControlHighlight">@color/paper_ink_ripple</item>
+        <item name="tabHighlightBackground">@color/paper_ink_highlight</item>
+        <item name="tabBarIconInactive">@color/paper_ink_on_surface_variant</item>
+        <item name="tabBarIconColor">@color/paper_ink_primary</item>
+        <item name="actionBarTintColor">@color/paper_ink_on_surface</item>
+        <item name="android:textColorPrimary">@color/paper_ink_text_primary</item>
+        <item name="android:textColorSecondary">@color/paper_ink_text_secondary</item>
+        <item name="android:textColorHint">@color/paper_ink_text_secondary</item>
+        <item name="android:textColorPrimaryInverse">@color/paper_ink_inverse_on_surface</item>
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">@color/paper_ink_surface</item>
+        <item name="textAppearanceHeadlineLarge">@style/TextAppearance.PaperInk.Headline</item>
+        <item name="textAppearanceHeadlineMedium">@style/TextAppearance.PaperInk.Headline.Compact</item>
+        <item name="textAppearanceTitleLarge">@style/TextAppearance.PaperInk.Title.Large</item>
+        <item name="textAppearanceTitleMedium">@style/TextAppearance.PaperInk.Title</item>
+        <item name="textAppearanceBodyLarge">@style/TextAppearance.PaperInk.Row</item>
+        <item name="textAppearanceBodyMedium">@style/TextAppearance.PaperInk.Body</item>
+        <item name="textAppearanceBodySmall">@style/TextAppearance.PaperInk.Caption</item>
+        <item name="textAppearanceButton">@style/TextAppearance.PaperInk.Label</item>
+        <!-- Sized in sp to follow font scale for the toolbar's single-line/two-line title. -->
+        <item name="mainActionBarSize">56sp</item>
+        <item name="paperInkInlineHeading">true</item>
+        <item name="bottomNavigationStyle">@style/Widget.PaperInk.BottomNavigation</item>
+        <item name="navigationRailStyle">@style/Widget.PaperInk.NavigationRail</item>
+    </style>
+
+    <style name="TextAppearance.PaperInk.Headline" parent="TextAppearance.Material3.HeadlineLarge">
+        <!-- Android-native Roboto: familiar letterforms leave manga art as the expressive element. -->
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">30sp</item>
+        <item name="lineHeight">36sp</item>
+        <item name="android:letterSpacing">-0.018</item>
+    </style>
+    <style name="TextAppearance.PaperInk.Headline.Compact" parent="TextAppearance.PaperInk.Headline">
+        <item name="android:textSize">23sp</item>
+        <item name="lineHeight">28sp</item>
+    </style>
+    <style name="TextAppearance.PaperInk.Title.Large" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">23sp</item>
+        <item name="lineHeight">28sp</item>
+        <item name="android:letterSpacing">-0.01</item>
+    </style>
+    <style name="TextAppearance.PaperInk.Title" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textSize">16sp</item>
+        <item name="lineHeight">22sp</item>
+    </style>
+    <style name="TextAppearance.PaperInk.Row" parent="TextAppearance.Material3.BodyLarge">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textSize">16sp</item>
+        <item name="lineHeight">22sp</item>
+    </style>
+    <style name="TextAppearance.PaperInk.Body" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textSize">14sp</item>
+        <item name="lineHeight">20sp</item>
+    </style>
+    <style name="TextAppearance.PaperInk.Caption" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textSize">12sp</item>
+        <item name="lineHeight">16sp</item>
+    </style>
+    <style name="TextAppearance.PaperInk.Label" parent="TextAppearance.Material3.LabelLarge">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textColor">?attr/colorSecondary</item>
+    </style>
+    <style name="TextAppearance.PaperInk.Navigation" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:textSize">12sp</item>
+        <item name="lineHeight">16sp</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+    <style name="TextAppearance.PaperInk.Navigation.Active" parent="TextAppearance.PaperInk.Navigation">
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+    <style name="Widget.PaperInk.BottomNavigation" parent="Widget.Tachiyomi.BottomNavigationView">
+        <item name="android:minHeight">72dp</item>
+        <item name="itemPaddingTop">8dp</item>
+        <item name="itemPaddingBottom">8dp</item>
+        <item name="itemRippleColor">?attr/colorControlHighlight</item>
+        <item name="itemTextColor">@color/paper_ink_nav_label</item>
+        <item name="itemTextAppearanceInactive">@style/TextAppearance.PaperInk.Navigation</item>
+        <item name="itemTextAppearanceActive">@style/TextAppearance.PaperInk.Navigation.Active</item>
+    </style>
+    <style name="Widget.PaperInk.NavigationRail" parent="Widget.Tachiyomi.NavigationRail">
+        <item name="itemRippleColor">?attr/colorControlHighlight</item>
+        <item name="itemTextColor">@color/paper_ink_nav_label</item>
+        <item name="itemTextAppearanceInactive">@style/TextAppearance.PaperInk.Navigation</item>
+        <item name="itemTextAppearanceActive">@style/TextAppearance.PaperInk.Navigation.Active</item>
+    </style>
+</resources>

@@ -17,4 +17,6 @@ internal object BackupPreferencePolicy {
     )
 
     fun exclude(key: String): Boolean = Preference.isPrivate(key) || key in deviceSyncKeys
+
+    fun localBackupAllowed(automatic: Boolean, intervalHours: Int): Boolean = !automatic || intervalHours > 0
 }

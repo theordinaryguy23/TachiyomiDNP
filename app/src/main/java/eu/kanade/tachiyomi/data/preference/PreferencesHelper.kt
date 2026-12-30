@@ -7,7 +7,6 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.preference.PreferenceManager
 import com.fredporciuncula.flow.preferences.FlowSharedPreferences
 import com.fredporciuncula.flow.preferences.Preference
-import com.google.android.material.color.DynamicColors
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.data.database.models.Manga
@@ -124,11 +123,10 @@ class PreferencesHelper(
 
     fun themeDarkAmoled() = flowPrefs.getBoolean(Keys.themeDarkAmoled, false)
 
-    private val supportsDynamic = DynamicColors.isDynamicColorAvailable()
 
-    fun lightTheme() = flowPrefs.getEnum(Keys.lightTheme, if (supportsDynamic) Themes.MONET else Themes.DEFAULT)
+    fun lightTheme() = flowPrefs.getEnum(Keys.lightTheme, Themes.PAPER_INK)
 
-    fun darkTheme() = flowPrefs.getEnum(Keys.darkTheme, if (supportsDynamic) Themes.MONET else Themes.DEFAULT)
+    fun darkTheme() = flowPrefs.getEnum(Keys.darkTheme, Themes.PAPER_INK)
 
     fun pageTransitions() = flowPrefs.getBoolean(Keys.enableTransitions, true)
 
@@ -322,7 +320,8 @@ class PreferencesHelper(
 
     fun automaticExtUpdates() = flowPrefs.getBoolean(Keys.automaticExtUpdates, true)
 
-    fun extensionRepos() = flowPrefs.getStringSet("extension_repos", setOf("https://raw.githubusercontent.com/keiyoushi/extensions/repo"))
+    // Never seed a remote source. Explicitly saved repository choices (including empty) stay intact.
+    fun extensionRepos() = flowPrefs.getStringSet("extension_repos", emptySet())
 
     fun installedExtensionsOrder() = flowPrefs.getInt(Keys.installedExtensionsOrder, InstalledExtensionsOrder.Name.value)
 

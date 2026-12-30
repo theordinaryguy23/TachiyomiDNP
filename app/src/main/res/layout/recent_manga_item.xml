@@ -26,7 +26,7 @@
 
     <androidx.appcompat.widget.LinearLayoutCompat
         android:id="@+id/front_view"
-        android:animateLayoutChanges="true"
+        android:animateLayoutChanges="false"
         android:layout_width="match_parent"
         android:clipToPadding="false"
         android:clipChildren="false"
@@ -38,7 +38,8 @@
 
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/recent_card"
-            style="@style/Widget.Tachiyomi.CardView.Container">
+            style="@style/Widget.Tachiyomi.CardView.Container"
+            app:cardElevation="0dp">
         <androidx.constraintlayout.widget.ConstraintLayout
             android:id="@+id/main_view"
             android:layout_width="match_parent"
@@ -53,8 +54,8 @@
                 android:id="@+id/card_layout"
                 android:layout_width="60dp"
                 android:layout_height="80dp"
-                android:layout_marginStart="12dp"
-                android:layout_marginTop="6dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginTop="8dp"
                 android:layout_marginBottom="6dp"
                 app:layout_constrainedHeight="true"
                 app:layout_constraintStart_toStartOf="parent"
@@ -66,6 +67,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="match_parent"
                     app:cardBackgroundColor="@color/card_container"
+                    app:cardCornerRadius="4dp"
+                    app:cardElevation="0dp"
                     android:layout_gravity="center">
 
                     <ImageView
@@ -94,8 +97,8 @@
                 android:layout_marginTop="2dp"
                 android:layout_marginEnd="16dp"
                 android:ellipsize="end"
-                android:maxLines="1"
-                android:textColor="?attr/colorOnBackground"
+                android:maxLines="2"
+                android:textColor="?attr/colorOnSurface"
                 app:layout_constrainedWidth="true"
                 app:layout_constraintBottom_toTopOf="@id/subtitle"
                 app:layout_constraintVertical_chainStyle="packed"
@@ -109,14 +112,13 @@
 
             <com.google.android.material.textview.MaterialTextView
                 android:id="@+id/subtitle"
-                style="?textAppearanceBodyMedium"
+                style="?textAppearanceBodySmall"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="16dp"
                 android:ellipsize="end"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:textColor="?attr/colorOnBackground"
+                android:maxLines="2"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 app:layout_constrainedWidth="true"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintHorizontal_bias="0.0"
@@ -127,13 +129,13 @@
 
             <com.google.android.material.textview.MaterialTextView
                 android:id="@+id/body"
-                style="@style/TextAppearance.BodyMedium.ReducedSpace"
+                style="?textAppearanceBodySmall"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
                 android:ellipsize="end"
                 android:maxLines="2"
-                android:textColor="?android:attr/textColorSecondary"
+                android:textColor="?attr/colorOnSurfaceVariant"
                 app:layout_constrainedWidth="true"
                 app:layout_constraintBottom_toTopOf="@id/space"
                 app:layout_constraintEnd_toStartOf="@id/button_layout"
@@ -158,7 +160,7 @@
                 android:layout_gravity="bottom"
                 android:layout_marginTop="4dp"
                 android:layout_marginEnd="6dp"
-                android:background="#66000000"
+                android:background="?attr/colorSurfaceVariant"
                 android:indeterminate="false"
                 android:progress="10"
                 android:progressTint="?attr/colorSecondary"
@@ -178,14 +180,15 @@
 
                 <ImageButton
                     android:id="@+id/show_more_chapters"
-                    android:layout_width="45dp"
+                    android:layout_width="48dp"
                     android:layout_height="match_parent"
+                    android:minHeight="48dp"
                     android:background="?selectableItemBackgroundBorderless"
                     android:contentDescription="@string/show_more_chapters"
                     android:paddingTop="8dp"
                     android:paddingBottom="8dp"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
                     android:tooltipText="@string/show_more_chapters"
                     app:layout_constraintHorizontal_chainStyle="spread"
                     app:tint="?attr/colorSecondary"
@@ -193,19 +196,20 @@
 
                 <ImageButton
                     android:id="@+id/remove_history"
-                    android:layout_width="45dp"
+                    android:layout_width="48dp"
                     android:layout_height="match_parent"
+                    android:minHeight="48dp"
                     android:background="?selectableItemBackgroundBorderless"
                     android:contentDescription="@string/reset_chapter_history"
                     android:padding="8dp"
                     android:tooltipText="@string/reset_chapter_history"
                     app:layout_constraintHorizontal_chainStyle="spread"
                     app:srcCompat="@drawable/ic_eye_remove_outline_24dp"
-                    app:tint="@color/holo_red" />
+                    app:tint="?attr/colorError" />
                 <include
                     android:id="@+id/download_button"
                     layout="@layout/download_button"
-                    android:layout_width="45dp"
+                    android:layout_width="48dp"
                     android:layout_height="match_parent" />
             </LinearLayout>
 
@@ -221,7 +225,7 @@
             <Space
                 android:id="@+id/padding"
                 android:layout_width="0dp"
-                android:layout_height="6dp"
+                android:layout_height="8dp"
                 app:layout_constraintBottom_toBottomOf="parent"
                 app:layout_constraintTop_toBottomOf="@id/bottom_line" />
 

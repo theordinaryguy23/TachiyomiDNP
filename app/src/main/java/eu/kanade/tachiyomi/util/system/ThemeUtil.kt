@@ -17,26 +17,29 @@ object ThemeUtil {
     /** Migration method */
     fun convertNewThemes(context: Context) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-        val lightTheme = prefs.getString(PreferenceKeys.lightTheme, "DEFAULT")
-        val darkTheme = prefs.getString(PreferenceKeys.darkTheme, "DEFAULT")
+        val valid = Themes.entries.map { it.name }.toSet()
+        val keys = listOf(PreferenceKeys.lightTheme, PreferenceKeys.darkTheme)
+        val oldNames = mapOf(
+            "SPRING" to Themes.SPRING_AND_DUSK.name,
+            "DUSK" to Themes.SPRING_AND_DUSK.name,
+            "STRAWBERRY_DAIQUIRI" to Themes.STRAWBERRIES.name,
+            "CHOCOLATE_STRAWBERRIES" to Themes.STRAWBERRIES.name,
+        )
 
         prefs.edit {
-            putString(
-                PreferenceKeys.lightTheme,
-                when (lightTheme) {
-                    "SPRING" -> Themes.SPRING_AND_DUSK
-                    "STRAWBERRY_DAIQUIRI" -> Themes.STRAWBERRIES
-                    else -> null
-                }?.name,
-            )
-            putString(
-                PreferenceKeys.darkTheme,
-                when (darkTheme) {
-                    "DUSK" -> Themes.SPRING_AND_DUSK
-                    "CHOCOLATE_STRAWBERRIES" -> Themes.STRAWBERRIES
-                    else -> null
-                }?.name,
-            )
+            for (key in keys) {
+                // Do not overwrite the other valid selection during a legacy name migration.
+                if (!prefs.contains(key)) continue
+                val stored = try {
+                    prefs.getString(key, null)
+                } catch (_: ClassCastException) {
+                    // A corrupt old value is absent, not a reason to clear valid other selections.
+                    remove(key)
+                    continue
+                }
+                val normalized = ThemeChoicePolicy.normalize(stored, valid, oldNames)
+                if (stored != normalized) putString(key, normalized)
+            }
         }
     }
 
@@ -68,6 +71,7 @@ fun AppCompatActivity.getThemeWithExtras(
     if (oldTheme != null && useAmoled) {
         val array = oldTheme.obtainStyledAttributes(intArrayOf(R.attr.background))
         val bg = array.getColor(0, 0)
+        array.recycle()
         if (bg == Color.BLACK) {
             return oldTheme
         }

@@ -30,73 +30,104 @@ class SettingsMainController :
         with(screen) {
             titleRes = R.string.settings
 
-            val tintColor = context.getResourceColor(R.attr.colorSecondary)
+            // Keep informational settings icons neutral; reserve accent for state and actions.
+            val tintColor = context.getResourceColor(R.attr.colorOnSurfaceVariant)
 
-            preference {
-                iconRes = R.drawable.ic_tune_24dp
-                iconTint = tintColor
-                titleRes = R.string.general
-                onClick { navigateTo(SettingsGeneralController()) }
+            preferenceCategory {
+                titleRes = R.string.paper_ink_setting_personalize
+                preference {
+                    iconRes = R.drawable.ic_appearance_outline_24dp
+                    iconTint = tintColor
+                    titleRes = R.string.appearance
+                    summaryRes = R.string.paper_ink_setting_appearance
+                    onClick { navigateTo(SettingsAppearanceController()) }
+                }
+                preference {
+                    iconRes = R.drawable.ic_tune_24dp
+                    iconTint = tintColor
+                    titleRes = R.string.general
+                    summaryRes = R.string.paper_ink_setting_general
+                    onClick { navigateTo(SettingsGeneralController()) }
+                }
             }
-            preference {
-                iconRes = R.drawable.ic_appearance_outline_24dp
-                iconTint = tintColor
-                titleRes = R.string.appearance
-                onClick { navigateTo(SettingsAppearanceController()) }
+
+            preferenceCategory {
+                titleRes = R.string.paper_ink_setting_reading
+                preference {
+                    iconRes = R.drawable.ic_library_outline_24dp
+                    iconTint = tintColor
+                    titleRes = R.string.library
+                    summaryRes = R.string.paper_ink_setting_library
+                    onClick { navigateTo(SettingsLibraryController()) }
+                }
+                preference {
+                    iconRes = R.drawable.ic_read_outline_24dp
+                    iconTint = tintColor
+                    titleRes = R.string.reader
+                    summaryRes = R.string.paper_ink_setting_reader
+                    onClick { navigateTo(SettingsReaderController()) }
+                }
+                preference {
+                    iconRes = R.drawable.ic_file_download_24dp
+                    iconTint = tintColor
+                    titleRes = R.string.downloads
+                    summaryRes = R.string.paper_ink_setting_downloads
+                    onClick { navigateTo(SettingsDownloadController()) }
+                }
             }
-            preference {
-                iconRes = R.drawable.ic_library_outline_24dp
-                iconTint = tintColor
-                titleRes = R.string.library
-                onClick { navigateTo(SettingsLibraryController()) }
+
+            preferenceCategory {
+                titleRes = R.string.paper_ink_setting_sources
+                preference {
+                    iconRes = R.drawable.ic_browse_outline_24dp
+                    iconTint = tintColor
+                    titleRes = R.string.browse
+                    summaryRes = R.string.paper_ink_setting_browse
+                    onClick { navigateTo(SettingsBrowseController()) }
+                }
+                preference {
+                    iconRes = R.drawable.ic_sync_24dp
+                    iconTint = tintColor
+                    titleRes = R.string.tracking
+                    summaryRes = R.string.paper_ink_setting_tracking
+                    onClick { navigateTo(SettingsTrackingController()) }
+                }
             }
-            preference {
-                iconRes = R.drawable.ic_read_outline_24dp
-                iconTint = tintColor
-                titleRes = R.string.reader
-                onClick { navigateTo(SettingsReaderController()) }
+
+            preferenceCategory {
+                titleRes = R.string.paper_ink_setting_data
+                preference {
+                    iconRes = R.drawable.ic_backup_restore_24dp
+                    iconTint = tintColor
+                    titleRes = R.string.backup_and_restore
+                    summaryRes = R.string.paper_ink_setting_backup
+                    onClick { navigateTo(SettingsBackupController()) }
+                }
+                preference {
+                    iconRes = R.drawable.ic_security_24dp
+                    iconTint = tintColor
+                    titleRes = R.string.security
+                    summaryRes = R.string.paper_ink_setting_security
+                    onClick { navigateTo(SettingsSecurityController()) }
+                }
             }
-            preference {
-                iconRes = R.drawable.ic_file_download_24dp
-                iconTint = tintColor
-                titleRes = R.string.downloads
-                onClick { navigateTo(SettingsDownloadController()) }
-            }
-            preference {
-                iconRes = R.drawable.ic_browse_outline_24dp
-                iconTint = tintColor
-                titleRes = R.string.browse
-                onClick { navigateTo(SettingsBrowseController()) }
-            }
-            preference {
-                iconRes = R.drawable.ic_sync_24dp
-                iconTint = tintColor
-                titleRes = R.string.tracking
-                onClick { navigateTo(SettingsTrackingController()) }
-            }
-            preference {
-                iconRes = R.drawable.ic_backup_restore_24dp
-                iconTint = tintColor
-                titleRes = R.string.backup_and_restore
-                onClick { navigateTo(SettingsBackupController()) }
-            }
-            preference {
-                iconRes = R.drawable.ic_security_24dp
-                iconTint = tintColor
-                titleRes = R.string.security
-                onClick { navigateTo(SettingsSecurityController()) }
-            }
-            preference {
-                iconRes = R.drawable.ic_code_24dp
-                iconTint = tintColor
-                titleRes = R.string.advanced
-                onClick { navigateTo(SettingsAdvancedController()) }
-            }
-            preference {
-                iconRes = R.drawable.ic_info_outline_24dp
-                iconTint = tintColor
-                titleRes = R.string.about
-                onClick { navigateTo(AboutController()) }
+
+            preferenceCategory {
+                titleRes = R.string.paper_ink_setting_app
+                preference {
+                    iconRes = R.drawable.ic_code_24dp
+                    iconTint = tintColor
+                    titleRes = R.string.advanced
+                    summaryRes = R.string.paper_ink_setting_advanced
+                    onClick { navigateTo(SettingsAdvancedController()) }
+                }
+                preference {
+                    iconRes = R.drawable.ic_info_outline_24dp
+                    iconTint = tintColor
+                    titleRes = R.string.about
+                    summaryRes = R.string.paper_ink_setting_about
+                    onClick { navigateTo(AboutController()) }
+                }
             }
             this
         }
@@ -132,6 +163,6 @@ class SettingsMainController :
     }
 
     private companion object {
-        private const val URL_HELP = "https://tachiyomi.org/docs/guides/troubleshooting/"
+        private const val URL_HELP = "https://github.com/theordinaryguy23/TachiyomiDNP/issues"
     }
 }

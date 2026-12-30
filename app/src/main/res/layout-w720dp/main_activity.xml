@@ -67,7 +67,7 @@
         <androidx.constraintlayout.widget.ConstraintLayout
             android:id="@+id/big_toolbar"
             android:layout_width="match_parent"
-            android:paddingBottom="12dp"
+            android:paddingBottom="8dp"
             android:layout_height="wrap_content">
 
             <FrameLayout
@@ -98,7 +98,7 @@
                 style="?textAppearanceHeadlineLarge"
                 android:layout_width="0dp"
                 android:maxLines="2"
-                android:layout_marginTop="52dp"
+                android:layout_marginTop="12dp"
                 app:layout_constraintTop_toTopOf="parent"
                 android:layout_height="wrap_content"
                 app:layout_constraintStart_toEndOf="@id/big_icon_layout"
@@ -123,9 +123,10 @@
                 app:cardBackgroundColor="?colorPrimaryVariant"
                 android:layout_marginBottom="4dp"
                 app:strokeWidth="0dp"
-                android:layout_marginStart="10dp"
-                android:layout_marginEnd="10dp"
-                app:cardCornerRadius="24dp"
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="0dp"
                 android:layout_height="match_parent" >
 
                 <eu.kanade.tachiyomi.ui.base.FloatingToolbar
@@ -136,7 +137,7 @@
                     app:contentInsetStart="0dp"
                     app:contentInsetEnd="0dp"
                     android:background="@drawable/rect_ripple"
-                    app:navigationIconTint="@color/text_color_secondary"
+                    app:navigationIconTint="?attr/colorOnSurfaceVariant"
                     app:navigationIcon="@drawable/ic_search_24dp"
                     app:titleTextAppearance="@style/TextAppearance.FloatingTitle"
                     app:subtitleTextAppearance="?textAppearanceBodySmall"
@@ -183,7 +184,7 @@
 
                             <com.google.android.material.textview.MaterialTextView
                                 android:id="@+id/card_subtitle"
-                                style="?textAppearanceTitleLarge"
+                                style="?textAppearanceBodySmall"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:ellipsize="end"
@@ -210,8 +211,8 @@
                 style="@style/Theme.Widget.Tabs.Highlight"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:layout_marginEnd="6dp"
+                android:layout_marginStart="12dp"
+                android:layout_marginEnd="12dp"
                 app:layout_constraintTop_toTopOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintEnd_toEndOf="parent"

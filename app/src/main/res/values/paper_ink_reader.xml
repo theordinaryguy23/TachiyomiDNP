@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paper_ink_read_synopsis">Read more</string>
+    <string name="paper_ink_collapse_synopsis">Show less</string>
+    <string name="paper_ink_current_chapter">Current chapter</string>
+    <string name="paper_ink_add_bookmark">Bookmark chapter</string>
+    <string name="paper_ink_remove_bookmark">Remove chapter bookmark</string>
+    <string name="paper_ink_loading_chapter">Loading chapter</string>
+    <string name="paper_ink_page_position">Page position</string>
+    <string name="paper_ink_current_page">Current page %1$s</string>
+    <string name="paper_ink_total_pages">Total pages %1$s</string>
+    <string name="paper_ink_chapter_panel">Show or hide chapter list</string>
+    <string name="paper_ink_immersive_mode">Immersive reading</string>
+    <string name="paper_ink_hide_controls">Hide reader controls</string>
+</resources>

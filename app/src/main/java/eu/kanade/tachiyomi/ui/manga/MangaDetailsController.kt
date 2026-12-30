@@ -470,10 +470,6 @@ class MangaDetailsController :
                     super.onScrolled(recyclerView, dx, dy)
                     if (!isTablet) {
                         updateToolbarTitleAlpha(isScrollingDown = dy > 0 && !binding.root.context.isTablet())
-                        val atTop = !recyclerView.canScrollVertically(-1)
-                        val tY = getHeader()?.binding?.backdrop?.translationY ?: 0f
-                        getHeader()?.binding?.backdrop?.translationY = max(0f, tY + dy * 0.25f)
-                        if (atTop) getHeader()?.binding?.backdrop?.translationY = 0f
                     }
                 }
 
@@ -481,9 +477,7 @@ class MangaDetailsController :
                     recyclerView: RecyclerView,
                     newState: Int,
                 ) {
-                    val atTop = !recyclerView.canScrollVertically(-1)
                     updateToolbarTitleAlpha()
-                    if (atTop) getHeader()?.binding?.backdrop?.translationY = 0f
                 }
             },
         )
@@ -1438,6 +1432,26 @@ class MangaDetailsController :
         toolbarTextView.setTextColorAlpha((tbAlpha * 255).roundToInt())
     }
 
+    /** Use the exact existing range and download path, not a second download implementation. */
+    internal fun showHeaderDownloadMenu(anchor: View) {
+        if (presenter.isLockedFromSearch || presenter.manga.isLocal()) return
+        val popup = androidx.appcompat.widget.PopupMenu(anchor.context, anchor)
+        val options = listOf(
+            R.id.download_next to anchor.resources.getQuantityString(R.plurals.next_unread_chapters, 1, 1),
+            R.id.download_next_5 to anchor.resources.getQuantityString(R.plurals.next_unread_chapters, 5, 5),
+            R.id.download_custom to anchor.context.getString(R.string.custom_range),
+            R.id.download_unread to anchor.context.getString(R.string.all_unread_chapters),
+            R.id.download_all to anchor.context.getString(R.string.all_chapters),
+        )
+        options.forEachIndexed { order, (id, label) -> popup.menu.add(Menu.NONE, id, order, label) }
+        popup.setOnMenuItemClickListener { item ->
+            if (presenter.isLockedFromSearch || presenter.manga.isLocal()) return@setOnMenuItemClickListener false
+            downloadChapters(item.itemId)
+            true
+        }
+        popup.show()
+    }
+
     private fun downloadChapters(choice: Int) {
         val chaptersToDownload =
             when (choice) {
@@ -1488,7 +1502,6 @@ class MangaDetailsController :
     override fun updateScroll() {
         updateToolbarTitleAlpha()
         if (!binding.recycler.canScrollVertically(-1)) {
-            getHeader()?.binding?.backdrop?.translationY = 0f
             activityBinding?.appBar?.y = 0f
             colorToolbar(isColor = false, animate = false)
         }

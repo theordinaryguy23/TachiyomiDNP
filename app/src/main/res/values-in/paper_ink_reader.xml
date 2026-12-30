@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paper_ink_read_synopsis">Baca selengkapnya</string>
+    <string name="paper_ink_collapse_synopsis">Tampilkan lebih sedikit</string>
+    <string name="paper_ink_current_chapter">Bab saat ini</string>
+    <string name="paper_ink_add_bookmark">Tandai bab</string>
+    <string name="paper_ink_remove_bookmark">Hapus tanda bab</string>
+    <string name="paper_ink_loading_chapter">Memuat bab</string>
+    <string name="paper_ink_page_position">Posisi halaman</string>
+    <string name="paper_ink_current_page">Halaman saat ini %1$s</string>
+    <string name="paper_ink_total_pages">Total halaman %1$s</string>
+    <string name="paper_ink_chapter_panel">Tampilkan atau sembunyikan daftar bab</string>
+    <string name="paper_ink_immersive_mode">Baca layar penuh</string>
+    <string name="paper_ink_hide_controls">Sembunyikan kontrol baca</string>
+</resources>

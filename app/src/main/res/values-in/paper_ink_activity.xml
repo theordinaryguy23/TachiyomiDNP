@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="paper_ink_activity_title">Aktivitas</string>
+    <string name="paper_ink_activity_overview">Ringkasan</string>
+    <string name="paper_ink_activity_timeline">Linimasa</string>
+    <string name="paper_ink_search_activity">Cari aktivitas</string>
+    <string name="paper_ink_sources_loading">Memuat sumber terpasang…</string>
+    <string name="paper_ink_sources_no_matches">Tidak ada sumber yang cocok dengan “%1$s”. Hapus filter untuk melihat semua sumber.</string>
+    <string name="paper_ink_sources_filtered">%1$d dari %2$d sumber cocok dengan “%3$s”</string>
+    <string name="paper_ink_sources_empty">Tidak ada sumber aktif. Buka Ekstensi untuk menambah sumber.</string>
+    <string name="paper_ink_sources_local_only">Hanya bacaan lokal yang tersedia. Buka Ekstensi untuk menambah sumber.</string>
+    <string name="paper_ink_find_source">Cari sumber terpasang</string>
+    <string name="paper_ink_clear_source_filter">Hapus filter sumber</string>
+    <string name="paper_ink_find_source_hint">Nama sumber atau bahasa</string>
+    <string name="paper_ink_find_source_description">Hanya memfilter sumber terpasang. Gunakan pencarian global untuk mencari manga di berbagai sumber.</string>
+    <string name="paper_ink_apply_source_filter">Terapkan filter</string>
+    <string name="paper_ink_latest_from">Terbaru dari %1$s</string>
+    <string name="paper_ink_health_summary">%1$d dari %2$d sumber terpasang telah diperiksa</string>
+    <string name="paper_ink_health_no_matches">Tidak ada sumber yang cocok. Coba nama atau bahasa lain.</string>
+    <string name="paper_ink_health_options">Periksa atau lihat detail</string>
+    <string name="paper_ink_health_options_for">Periksa atau lihat detail %1$s</string>
+    <string name="paper_ink_downloads_paused_summary">Dijeda · %1$d menunggu · %2$d gagal</string>
+    <string name="paper_ink_downloads_summary">Unduhan · %1$d aktif · %2$d antre · %3$d gagal</string>
+    <string name="paper_ink_clear_queue_title">Kosongkan antrean unduhan</string>
+    <string name="paper_ink_clear_queue_message">Batalkan semua unduhan yang tertunda? Manga yang sudah diunduh tidak dihapus.</string>
+    <plurals name="paper_ink_sources_count">
+        <item quantity="one">%d sumber terpasang</item>
+        <item quantity="other">%d sumber terpasang</item>
+    </plurals>
+    <string name="paper_ink_download_queue">Antrean unduhan</string>
+    <string name="paper_ink_pin_source">Sematkan %1$s</string>
+    <string name="paper_ink_unpin_source">Lepas sematan %1$s</string>
+</resources>

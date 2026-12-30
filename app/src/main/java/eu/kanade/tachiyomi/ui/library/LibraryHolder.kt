@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.library
 
 import android.view.View
+import android.widget.ProgressBar
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
 import com.google.android.material.card.MaterialCardView
@@ -59,6 +60,21 @@ abstract class LibraryHolder(
             showTotal,
             item.sourceLanguage,
             this is LibraryGridHolder,
+        )
+    }
+
+    protected fun bindReadingProgress(progress: ProgressBar, item: LibraryItem) {
+        val manga = item.manga
+        val show = !manga.isBlank() && manga.read > 0 && manga.unread > 0
+        progress.isVisible = show
+        if (!show) {
+            progress.contentDescription = null
+            return
+        }
+        progress.max = manga.totalChapters.coerceAtLeast(1)
+        progress.progress = manga.read.coerceIn(0, progress.max)
+        progress.contentDescription = itemView.context.getString(
+            R.string.paper_ink_library_progress, manga.read, manga.totalChapters,
         )
     }
 

@@ -38,11 +38,6 @@ class ReaderProgressBar
         private var sweepAngle = 10f
 
         /**
-         * Whether the parent views are also visible.
-         */
-        private var aggregatedIsVisible = false
-
-        /**
          * The paint to use to draw the progress bar.
          */
         private var paint = setPaint()

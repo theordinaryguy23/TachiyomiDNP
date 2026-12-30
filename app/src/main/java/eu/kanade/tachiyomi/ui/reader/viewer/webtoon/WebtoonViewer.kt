@@ -13,7 +13,9 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.WebtoonLayoutManager
 import eu.kanade.tachiyomi.data.download.DownloadManager
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
+import eu.kanade.tachiyomi.ui.reader.loader.TransitionPreloadLatch
 import eu.kanade.tachiyomi.ui.reader.model.ChapterTransition
+import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
 import eu.kanade.tachiyomi.ui.reader.viewer.BaseViewer
@@ -65,6 +67,7 @@ class WebtoonViewer(
      * Currently active item. It can be a chapter page or a chapter transition.
      */
     private var currentPage: Any? = null
+    private val previousTransitionPreload = TransitionPreloadLatch<ReaderChapter>()
 
     /**
      * Configuration used by this viewer, like allow taps, or crop image borders.
@@ -91,12 +94,14 @@ class WebtoonViewer(
                         activity.hideMenu()
                     }
 
-                    if (dy < 0) {
+                    val previousTarget = if (dy < 0) {
                         val firstIndex = layoutManager.findFirstVisibleItemPosition()
-                        val firstItem = adapter.items.getOrNull(firstIndex)
-                        if (firstItem is ChapterTransition.Prev && firstItem.to != null) {
-                            activity.requestPreloadChapter(firstItem.to)
-                        }
+                        (adapter.items.getOrNull(firstIndex) as? ChapterTransition.Prev)?.to
+                    } else {
+                        null
+                    }
+                    previousTransitionPreload.update(previousTarget)?.let { chapter ->
+                        activity.requestPreloadChapter(chapter)
                     }
 
                     val lastIndex = layoutManager.findLastEndVisibleItemPosition()

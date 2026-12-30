@@ -88,7 +88,7 @@ class SettingsBackupController : SettingsController() {
                     }
 
                     if (!BackupRestoreJob.isRunning(context)) {
-                        (activity as? MainActivity)?.getExtensionUpdates(true)
+                        (activity as? MainActivity)?.getExtensionUpdates(true, manual = true)
                         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
                         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                         intent.addCategory(Intent.CATEGORY_OPENABLE)
@@ -492,4 +492,4 @@ private const val CODE_BACKUP_DIR = 503
 private const val CODE_BACKUP_CREATE = 504
 private const val CODE_BACKUP_RESTORE = 505
 
-private const val HELP_URL = "https://tachiyomi.org/docs/guides/backups"
+private const val HELP_URL = "https://github.com/theordinaryguy23/TachiyomiDNP/issues"

@@ -1,12 +1,8 @@
 package eu.kanade.tachiyomi.ui.manga
 
 import android.annotation.SuppressLint
+import android.animation.ValueAnimator
 import android.content.res.ColorStateList
-import android.graphics.Bitmap
-import android.graphics.RenderEffect
-import android.graphics.Shader
-import android.graphics.drawable.BitmapDrawable
-import android.os.Build
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -15,7 +11,6 @@ import android.widget.TextView
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
-import androidx.core.graphics.drawable.toDrawable
 import androidx.core.text.buildSpannedString
 import androidx.core.text.scale
 import androidx.core.view.children
@@ -41,7 +36,6 @@ import eu.kanade.tachiyomi.util.isLocal
 import eu.kanade.tachiyomi.util.lang.toNormalized
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.system.isInNightMode
-import eu.kanade.tachiyomi.util.system.isLTR
 
 @SuppressLint("ClickableViewAccessibility")
 class MangaHeaderHolder(
@@ -64,6 +58,7 @@ class MangaHeaderHolder(
         }
 
     private var showReadingButton = true
+    private var showDownloadButton = false
     private var showMoreButton = true
     var hadSelection = false
     private var canCollapse = true
@@ -81,6 +76,23 @@ class MangaHeaderHolder(
             startReadingButton.transitionName = "details start reading transition"
             chapterLayout.setOnClickListener { adapter.delegate.showChapterFilter() }
             startReadingButton.setOnClickListener { adapter.delegate.readNextChapter(it) }
+            headerDownloadButton?.setOnClickListener { anchor ->
+                (adapter.delegate as MangaDetailsController).showHeaderDownloadMenu(anchor)
+            }
+            // Keep a readable text column on compact devices and at the user's system font scale.
+            val width = root.resources.configuration.screenWidthDp
+            title.textSize = if (width < 360) 22f else 28f
+            if (width >= 420) {
+                headerDownloadButton?.apply {
+                    setText(R.string.download)
+                    iconPadding = (8 * root.resources.displayMetrics.density).toInt()
+                    val horizontalPadding = (12 * root.resources.displayMetrics.density).toInt()
+                    setPaddingRelative(horizontalPadding, 0, horizontalPadding, 0)
+                    updateLayoutParams<ConstraintLayout.LayoutParams> {
+                        this.width = ViewGroup.LayoutParams.WRAP_CONTENT
+                    }
+                }
+            }
             topView.updateLayoutParams<ConstraintLayout.LayoutParams> {
                 height = adapter.delegate.topCoverHeight()
             }
@@ -118,9 +130,6 @@ class MangaHeaderHolder(
                 }
                 false
             }
-            if (!itemView.resources.isLTR) {
-                moreBgGradient.rotation = 180f
-            }
             lessButton.setOnClickListener {
                 collapseDesc(true)
             }
@@ -157,7 +166,6 @@ class MangaHeaderHolder(
                 true
             }
             mangaSummary.customSelectionActionModeCallback = adapter.delegate.customActionMode(mangaSummary)
-            applyBlur()
             mangaCover.setOnClickListener { adapter.delegate.zoomImageFromThumb(coverCard) }
             trackButton.setOnClickListener { adapter.delegate.showTrackingSheet() }
             if (startExpanded) {
@@ -172,21 +180,9 @@ class MangaHeaderHolder(
         }
     }
 
-    private fun applyBlur() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            binding?.backdrop?.alpha = 0.2f
-            binding?.backdrop?.setRenderEffect(
-                RenderEffect.createBlurEffect(
-                    20f,
-                    20f,
-                    Shader.TileMode.MIRROR,
-                ),
-            )
-        }
-    }
-
-    private fun expandDesc(animated: Boolean = false) {
+    private fun expandDesc(animate: Boolean = false) {
         binding ?: return
+        val animated = animate && ValueAnimator.areAnimatorsEnabled()
         if (binding.moreButton.isVisible || isTablet) {
             androidx.transition.TransitionManager.endTransitions(adapter.controller.binding.recycler)
             binding.mangaSummary.maxLines = Integer.MAX_VALUE
@@ -202,7 +198,7 @@ class MangaHeaderHolder(
             }
             binding.title.maxLines = Integer.MAX_VALUE
             binding.mangaAuthor.maxLines = Integer.MAX_VALUE
-            binding.mangaSummary.requestFocus()
+            // Keep scrolling and accessibility focus on the user's disclosure action.
             if (animated) {
                 val transition =
                     TransitionSet()
@@ -222,8 +218,9 @@ class MangaHeaderHolder(
         }
     }
 
-    private fun collapseDesc(animated: Boolean = false) {
+    private fun collapseDesc(animate: Boolean = false) {
         binding ?: return
+        val animated = animate && ValueAnimator.areAnimatorsEnabled()
         if (isTablet || !canCollapse) return
         binding.moreButtonGroup.isVisible = !isTablet
         if (animated) {
@@ -289,17 +286,20 @@ class MangaHeaderHolder(
         }
     }
 
+    private fun filterLabel(filters: String): String =
+        filters.ifBlank { itemView.context.getString(R.string.sort_and_filter) }
+
     fun bindChapters() {
         val presenter = adapter.delegate.mangaPresenter()
         val count = presenter.chapters.size
         if (binding != null) {
             binding.chaptersTitle.text =
                 itemView.resources.getQuantityString(R.plurals.chapters_plural, count, count)
-            binding.filtersText.text = presenter.currentFilters()
+            binding.filtersText.text = filterLabel(presenter.currentFilters())
         } else if (chapterBinding != null) {
             chapterBinding.chaptersTitle.text =
                 itemView.resources.getQuantityString(R.plurals.chapters_plural, count, count)
-            chapterBinding.filtersText.text = presenter.currentFilters()
+            chapterBinding.filtersText.text = filterLabel(presenter.currentFilters())
         }
     }
 
@@ -314,7 +314,7 @@ class MangaHeaderHolder(
                 val count = presenter.chapters.size
                 chapterBinding.chaptersTitle.text =
                     itemView.resources.getQuantityString(R.plurals.chapters_plural, count, count)
-                chapterBinding.filtersText.text = presenter.currentFilters()
+                chapterBinding.filtersText.text = filterLabel(presenter.currentFilters())
                 if (adapter.preferences.themeMangaDetails()) {
                     val accentColor = adapter.delegate.accentColor() ?: return
                     chapterBinding.filterButton.imageTintList = ColorStateList.valueOf(accentColor)
@@ -378,10 +378,7 @@ class MangaHeaderHolder(
             isChecked = !item.isLocked && manga.favorite
             adapter.delegate.setFavButtonPopup(this)
         }
-        binding.trueBackdrop.setBackgroundColor(
-            adapter.delegate.coverColor()
-                ?: itemView.context.getResourceColor(R.attr.background),
-        )
+        setBackDrop(adapter.delegate.coverColor() ?: itemView.context.getResourceColor(R.attr.colorSurface))
 
         val tracked = presenter.isTracked() && !item.isLocked
 
@@ -435,6 +432,9 @@ class MangaHeaderHolder(
                 }
         }
 
+        showDownloadButton = !item.isLocked && !manga.isLocal() && presenter.chapters.isNotEmpty() && !adapter.hasFilter()
+        binding.headerDownloadButton?.isVisible = showDownloadButton
+
         val count = presenter.chapters.size
         binding.chaptersTitle.text = itemView.resources.getQuantityString(R.plurals.chapters_plural, count, count)
 
@@ -472,7 +472,7 @@ class MangaHeaderHolder(
                 }
         }
 
-        binding.filtersText.text = presenter.currentFilters()
+        binding.filtersText.text = filterLabel(presenter.currentFilters())
 
         if (manga.isLocal()) {
             (binding.buttonLayout as ViewGroup).removeView(binding.webviewButton)
@@ -587,11 +587,20 @@ class MangaHeaderHolder(
 
     fun setBackDrop(color: Int) {
         binding ?: return
-        binding.trueBackdrop.setBackgroundColor(color)
+        val surface = itemView.context.getResourceColor(R.attr.colorSurface)
+        // Cover-led identity lives in the actual artwork, not a second blurred bitmap.
+        // Preserve optional cover theming as a subtle tonal backing.
+        binding.trueBackdrop.setBackgroundColor(
+            if (adapter.preferences.themeMangaDetails()) ColorUtils.blendARGB(surface, color, 0.22f) else surface,
+        )
     }
 
     fun updateColors(updateAll: Boolean = true) {
-        val accentColor = adapter.delegate.accentColor() ?: return
+        val requestedAccent = adapter.delegate.accentColor() ?: return
+        val surface = itemView.context.getResourceColor(R.attr.colorSurface)
+        val accentColor =
+            requestedAccent.takeIf { ColorUtils.calculateContrast(it, surface) >= 4.5 }
+                ?: itemView.context.getResourceColor(R.attr.colorPrimary)
         if (binding == null) {
             if (chapterBinding != null) {
                 chapterBinding.filterButton.imageTintList = ColorStateList.valueOf(accentColor)
@@ -600,10 +609,7 @@ class MangaHeaderHolder(
         }
         val manga = adapter.presenter.manga
         with(binding) {
-            trueBackdrop.setBackgroundColor(
-                adapter.delegate.coverColor()
-                    ?: trueBackdrop.context.getResourceColor(R.attr.background),
-            )
+            setBackDrop(adapter.delegate.coverColor() ?: root.context.getResourceColor(R.attr.colorSurface))
             TextViewCompat.setCompoundDrawableTintList(
                 moreButton,
                 ColorStateList.valueOf(accentColor),
@@ -625,13 +631,16 @@ class MangaHeaderHolder(
                     intArrayOf(),
                 )
 
+            val onPrimary = root.context.getResourceColor(R.attr.colorOnPrimary)
+            val primary = root.context.getResourceColor(R.attr.colorPrimary)
+            val actionColor = accentColor.takeIf { ColorUtils.calculateContrast(onPrimary, it) >= 4.5 } ?: primary
             val colors =
                 intArrayOf(
                     ColorUtils.setAlphaComponent(
                         root.context.getResourceColor(R.attr.tabBarIconInactive),
                         43,
                     ),
-                    accentColor,
+                    actionColor,
                 )
 
             startReadingButton.backgroundTintList = ColorStateList(states, colors)
@@ -642,14 +651,15 @@ class MangaHeaderHolder(
                         root.context.getResourceColor(R.attr.colorOnSurface),
                         97,
                     ),
-                    root.context.getResourceColor(android.R.attr.textColorPrimaryInverse),
+                    onPrimary,
                 )
             val overflowButton =
                 (buttonLayout as? MaterialButtonGroup)
                     ?.children
-                    ?.first { it.tag == MaterialButtonGroup.OVERFLOW_BUTTON_TAG } as? MaterialButton
+                    ?.firstOrNull { it.tag == MaterialButtonGroup.OVERFLOW_BUTTON_TAG } as? MaterialButton
             overflowButton ?.iconTint = ColorStateList.valueOf(accentColor)
             startReadingButton.setTextColor(ColorStateList(states, textColors))
+            startReadingButton.iconTint = ColorStateList(states, textColors)
             trackButton.iconTint = ColorStateList.valueOf(accentColor)
             favoriteButton.iconTint = ColorStateList.valueOf(accentColor)
             val checkedStates =
@@ -714,8 +724,9 @@ class MangaHeaderHolder(
         if (!canCollapse) return
         binding.subItemGroup.isVisible = false
         binding.startReadingButton.isVisible = false
+        binding.headerDownloadButton?.isVisible = false
         if (binding.moreButton.isVisible || binding.moreButton.isInvisible) {
-            binding.moreButtonGroup.isInvisible = !isTablet
+            binding.moreButtonGroup.isVisible = false
         } else {
             binding.lessButton.isVisible = false
             binding.mangaGenresTags.isVisible = isTablet
@@ -735,32 +746,6 @@ class MangaHeaderHolder(
                 diskCachePolicy(CachePolicy.READ_ONLY)
             },
         )
-        binding.backdrop.loadManga(
-            manga,
-            builder = {
-                placeholder(drawable)
-                error(drawable)
-                if (manga.favorite) networkCachePolicy(CachePolicy.READ_ONLY)
-                diskCachePolicy(CachePolicy.READ_ONLY)
-                target(
-                    onSuccess = {
-                        val bitmap = (it as? BitmapDrawable)?.bitmap
-                        if (bitmap == null) {
-                            binding.backdrop.setImageDrawable(it)
-                            return@target
-                        }
-                        val yOffset = (bitmap.height / 2 * 0.33).toInt()
-
-                        binding.backdrop.setImageDrawable(
-                            Bitmap
-                                .createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height - yOffset)
-                                .toDrawable(itemView.resources),
-                        )
-                        applyBlur()
-                    },
-                )
-            },
-        )
     }
 
     fun expand() {
@@ -777,6 +762,7 @@ class MangaHeaderHolder(
             }
         }
         binding.startReadingButton.isVisible = showReadingButton
+        binding.headerDownloadButton?.isVisible = showDownloadButton
     }
 
     override fun onLongClick(view: View?): Boolean {

@@ -212,6 +212,17 @@ class Downloader(
         isPaused = true
     }
 
+    /** Pause an interrupted worker without recursively cancelling WorkManager. */
+    internal fun pauseForWorkerStop() {
+        if (!isRunning) return
+        pause()
+        if (queue.isNotEmpty()) {
+            notifier.onDownloadPaused()
+        } else {
+            notifier.dismiss()
+        }
+    }
+
     /**
      * Removes everything from the queue.
      *
@@ -830,29 +841,6 @@ class Downloader(
         }
         tmpDir.delete()
     }
-
-//    /**
-//     * Creates a ComicInfo.xml file inside the given directory.
-//     *
-//     * @param dir the directory in which the ComicInfo file will be generated.
-//     * @param manga the manga.
-//     * @param chapter the chapter.
-//     * @param chapterUrl the resolved URL for the chapter.
-//     */
-//    private fun createComicInfoFile(
-//        dir: UniFile,
-//        manga: Manga,
-//        chapter: Chapter,
-//        chapterUrl: String,
-//    ) {
-//        val comicInfo = getComicInfo(manga, chapter, chapterUrl)
-//        val comicInfoString = xml.encodeToString(ComicInfo.serializer(), comicInfo)
-//        // Remove the old file
-//        dir.findFile(COMIC_INFO_FILE)?.delete()
-//        dir.createFile(COMIC_INFO_FILE).openOutputStream().use {
-//            it.write(comicInfoString.toByteArray())
-//        }
-//    }
 
     /**
      * Completes a download. This method is called in the main thread.

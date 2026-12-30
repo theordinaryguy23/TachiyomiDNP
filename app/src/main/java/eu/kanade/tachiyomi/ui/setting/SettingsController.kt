@@ -104,6 +104,8 @@ abstract class SettingsController :
     }
 
     private fun animatePreferenceHighlight(view: View) {
+        // Scrolling still locates the setting when system motion is disabled.
+        if (!ValueAnimator.areAnimatorsEnabled()) return
         ValueAnimator
             .ofObject(ArgbEvaluator(), Color.TRANSPARENT, view.context.getResourceColor(R.attr.colorControlHighlight))
             .apply {

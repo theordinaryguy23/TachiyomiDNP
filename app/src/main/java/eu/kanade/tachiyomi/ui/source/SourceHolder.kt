@@ -8,10 +8,8 @@ import eu.kanade.tachiyomi.databinding.SourceItemBinding
 import eu.kanade.tachiyomi.source.LocalSource
 import eu.kanade.tachiyomi.source.icon
 import eu.kanade.tachiyomi.ui.base.holder.BaseFlexibleViewHolder
-import eu.kanade.tachiyomi.util.system.cardColor
 import eu.kanade.tachiyomi.util.system.getResourceColor
 import eu.kanade.tachiyomi.util.view.compatToolTipText
-import eu.kanade.tachiyomi.util.view.makeContainerShape
 
 class SourceHolder(
     view: View,
@@ -20,7 +18,7 @@ class SourceHolder(
     val binding = SourceItemBinding.bind(view)
 
     init {
-        binding.sourceCard.setCardBackgroundColor(itemView.context.cardColor)
+        binding.sourceCard.setCardBackgroundColor(itemView.context.getResourceColor(R.attr.colorSurface))
         binding.sourcePin.setOnClickListener {
             adapter.sourceListener.onPinClick(flexibleAdapterPosition)
         }
@@ -60,7 +58,10 @@ class SourceHolder(
                         ),
                     )
                 compatToolTipText = context.getString(if (isPinned) R.string.unpin else R.string.pin)
-                contentDescription = context.getString(if (isPinned) R.string.unpin else R.string.pin)
+                contentDescription = context.getString(
+                    if (isPinned) R.string.paper_ink_unpin_source else R.string.paper_ink_pin_source,
+                    sourceName,
+                )
                 setIconResource(
                     if (isPinned) {
                         R.drawable.ic_pin_24dp
@@ -82,6 +83,7 @@ class SourceHolder(
                 }
             }
 
+            binding.sourceLatest.contentDescription = itemView.context.getString(R.string.paper_ink_latest_from, sourceName)
             binding.sourceLatest.isVisible = try { source.supportsLatest } catch (e: Throwable) { false }
         } catch (e: Throwable) {
             timber.log.Timber.e(e, "Error binding SourceHolder")
@@ -99,7 +101,7 @@ class SourceHolder(
         top: Boolean,
         bottom: Boolean,
     ) {
-        val shapeModel = binding.sourceCard.makeContainerShape(top, bottom)
+        val shapeModel = binding.sourceCard.shapeAppearanceModel.toBuilder().setAllCornerSizes(0f).build()
         binding.sourceCard.shapeAppearanceModel = shapeModel
         binding.startView.shapeAppearanceModel = shapeModel
         binding.endView.shapeAppearanceModel = shapeModel

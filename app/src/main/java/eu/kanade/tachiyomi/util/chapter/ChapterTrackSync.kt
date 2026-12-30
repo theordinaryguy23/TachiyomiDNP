@@ -4,11 +4,13 @@ import eu.kanade.tachiyomi.data.database.DatabaseHelper
 import eu.kanade.tachiyomi.data.database.models.Chapter
 import eu.kanade.tachiyomi.data.database.models.Track
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
+import eu.kanade.tachiyomi.data.track.DelayedTrackingQueue
 import eu.kanade.tachiyomi.data.track.DelayedTrackingUpdateJob
 import eu.kanade.tachiyomi.data.track.TrackManager
 import eu.kanade.tachiyomi.data.track.TrackService
 import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.launchIO
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import timber.log.Timber
@@ -45,6 +47,8 @@ fun syncChaptersWithTrackServiceTwoWay(
         try {
             service.update(remoteTrack)
             db.insertTrack(remoteTrack).executeAsBlocking()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             Timber.w(e)
         }
@@ -104,6 +108,8 @@ suspend fun updateTrackChapterRead(
                     track.last_chapter_read = newChapterRead
                     service.update(track, true)
                     db.insertTrack(track).executeAsBlocking()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Timber.e(e)
                     failures.add(service to e.localizedMessage)
@@ -123,10 +129,7 @@ private fun delayTrackingUpdate(
     newChapterRead: Float,
     track: Track,
 ) {
-    val trackings = preferences.trackingsToAddOnline().get().toMutableSet()
-    val currentTracking = trackings.find { it.startsWith("$mangaId:${track.sync_id}:") }
-    trackings.remove(currentTracking)
-    trackings.add("$mangaId:${track.sync_id}:$newChapterRead")
-    preferences.trackingsToAddOnline().set(trackings)
-    DelayedTrackingUpdateJob.setupTask(preferences.context)
+    if (DelayedTrackingQueue.enqueue(preferences, mangaId, track.sync_id, newChapterRead)) {
+        DelayedTrackingUpdateJob.setupTask(preferences.context)
+    }
 }

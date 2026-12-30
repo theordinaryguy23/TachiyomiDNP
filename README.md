@@ -2,18 +2,17 @@
 
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Platform](https://img.shields.io/badge/platform-Android-green.svg)](https://github.com/theordinaryguy23/TachiyomiDNP)
-[![Based on](https://img.shields.io/badge/based%20on-TachiyomiJ2K-green.svg)](https://github.com/Jays2Kings/tachiyomiJ2K)
 [![Min SDK](https://img.shields.io/badge/minSdk-26%20(Android%208.0)-orange.svg)](https://developer.android.com/about/versions/oreo)
 [![Target SDK](https://img.shields.io/badge/targetSdk-37-orange.svg)](https://developer.android.com/about/versions)
-[![Extensions](https://img.shields.io/badge/extensions-Keiyoushi%20%7C%20Mihon%20compatible-blue.svg)](https://github.com/keiyoushi/extensions-source)
+[![Extensions](https://img.shields.io/badge/extensions-user%20configured-blue.svg)](https://github.com/theordinaryguy23/TachiyomiDNP#extensions)
 
 A free and open source manga reader for **Android 8.0 (Oreo) and above**.
 
-> **TachiyomiDNP** is based on the [TachiyomiJ2K](https://github.com/Jays2Kings/tachiyomiJ2K) project — a feature-rich fork of the original [Tachiyomi](https://github.com/tachiyomiorg/tachiyomi) manga reader. This build continues the TachiyomiJ2K legacy with additional optimizations and custom branding.
+> **TachiyomiDNP** is an independent, Android-only reader with its own support, releases and development. See Credits & Attribution below for its open-source lineage.
 
 ---
 
-## ⚠️ Upgrading to 1.9.0 — minSdk raised to 26 (Android 8.0)
+## Compatibility note — minSdk 26 (Android 8.0)
 
 **Android 6.0 and 7.x are no longer supported.**
 
@@ -32,8 +31,7 @@ java.lang.AbstractMethodError: abstract method
 on receiver java.lang.Class<g1>
 ```
 
-Raising `minSdk` to 26 — matching [Mihon](https://github.com/mihonapp/mihon) and
-[Keiyoushi](https://github.com/keiyoushi/extensions-source) — restores the default
+Raising `minSdk` to 26 restores the default
 method and fixes MangaDex and every other serialization-using source. There is no
 host-side workaround; the method body is deleted at compile time.
 
@@ -62,15 +60,15 @@ extensions will not work there.
 
 ### APK Variants
 
-Example names for the next build (v1.9.7); actual file sizes vary by release. The Releases page contains the current published version.
+Example APK names for a published version; the Releases page contains the current signed build.
 
 | Variant | Architecture | Size | Notes |
 |---------|-------------|------|-------|
-| `TachiyomiDNP-1.9.7-release-arm64-v8a.apk` | arm64-v8a | varies | **Recommended** for most devices |
-| `TachiyomiDNP-1.9.7-release-armeabi-v7a.apk` | armeabi-v7a | varies | Older 32-bit devices |
-| `TachiyomiDNP-1.9.7-release-x86_64.apk` | x86_64 | varies | Emulators |
-| `TachiyomiDNP-1.9.7-release-x86.apk` | x86 | varies | Legacy emulators |
-| `TachiyomiDNP-1.9.7-release-universal.apk` | All | varies | Universal (all ABIs) |
+| `TachiyomiDNP-<version>-release-arm64-v8a.apk` | arm64-v8a | varies | **Recommended** for most devices |
+| `TachiyomiDNP-<version>-release-armeabi-v7a.apk` | armeabi-v7a | varies | Older 32-bit devices |
+| `TachiyomiDNP-<version>-release-x86_64.apk` | x86_64 | varies | Emulators |
+| `TachiyomiDNP-<version>-release-x86.apk` | x86 | varies | Legacy emulators |
+| `TachiyomiDNP-<version>-release-universal.apk` | All | varies | Universal (all ABIs) |
 
 ---
 
@@ -100,7 +98,7 @@ Example names for the next build (v1.9.7); actual file sizes vary by release. Th
 - [x] [Shikimori](https://shikimori.one)
 - [x] [Manga Updates](https://www.mangaupdates.com/)
 
-### TachiyomiJ2K Enhancements
+### Reader and library enhancements
 - [x] New manga details screens, themed by manga covers
 - [x] Combine 2 pages while reading for better tablet experience
 - [x] Expanded toolbar for easier one-handed use
@@ -115,7 +113,7 @@ Example names for the next build (v1.9.7); actual file sizes vary by release. Th
 
 ## Extensions
 
-TachiyomiDNP loads standard **Keiyoushi / Mihon-compatible** extensions.
+TachiyomiDNP supports compatible extension formats, but does **not** bundle, recommend, or automatically add any extension repository. On a new installation, the repository list starts empty. Open **Browse → Extensions → Extension repositories** and add a repository you have independently selected and trust. Repositories explicitly configured by existing users are retained; remove them from the same settings screen if desired. TachiyomiDNP is a reader and does not host or supply manga content or third-party extension repositories.
 
 ### Supported repository formats
 
@@ -174,7 +172,7 @@ adb logcat | grep -E 'AbstractMethodError|NoSuchMethod|NoClassDef|ClassNotFound|
 
 ## Download
 
-Get the latest APK from the [Releases](https://github.com/theordinaryguy23/TachiyomiDNP/releases) page.
+Get the latest signed APK from the [official TachiyomiDNP Releases](https://github.com/theordinaryguy23/TachiyomiDNP/releases) page. For help or a reproducible bug report, use [TachiyomiDNP Issues](https://github.com/theordinaryguy23/TachiyomiDNP/issues).
 
 1. Download the `arm64-v8a` APK (recommended for most devices)
 2. Enable "Install from unknown sources" in your device settings
@@ -234,11 +232,11 @@ build if it regresses:
 APKs are generated at:
 ```
 app/build/outputs/apk/standard/release/
-├── TachiyomiDNP-1.9.7-release-arm64-v8a.apk
-├── TachiyomiDNP-1.9.7-release-armeabi-v7a.apk
-├── TachiyomiDNP-1.9.7-release-x86_64.apk
-├── TachiyomiDNP-1.9.7-release-x86.apk
-└── TachiyomiDNP-1.9.7-release-universal.apk
+├── TachiyomiDNP-<version>-release-arm64-v8a.apk
+├── TachiyomiDNP-<version>-release-armeabi-v7a.apk
+├── TachiyomiDNP-<version>-release-x86_64.apk
+├── TachiyomiDNP-<version>-release-x86.apk
+└── TachiyomiDNP-<version>-release-universal.apk
 ```
 
 ### Gradle Configuration
@@ -285,19 +283,25 @@ TachiyomiDNP/
 
 ---
 
+## Support Development
+
+TachiyomiDNP is free, open source and ad-free. If the app makes your reading experience better, you can optionally support its development on [Ko-fi](https://ko-fi.com/theordinaryguy23). Contributions help cover development tools and ongoing maintenance. No donation is required to use any feature.
+
+[![Support TachiyomiDNP on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20development-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/theordinaryguy23)
+
 ## Credits & Attribution
 
 This project stands on the shoulders of giants:
 
 - **[Tachiyomi](https://github.com/tachiyomiorg/tachiyomi)** — The original free and open source manga reader for Android. Copyright 2015 Javier Tomás. Licensed under Apache 2.0.
-- **[TachiyomiJ2K](https://github.com/Jays2Kings/tachiyomiJ2K)** — A fork of Tachiyomi with enhanced UI/UX, new features, and Material Design You improvements. Licensed under Apache 2.0. This project is directly based on TachiyomiJ2K.
+- **TachiyomiJ2K (jays2kings)** — A fork of Tachiyomi with enhanced UI/UX, new features, and Material Design You improvements. Licensed under Apache 2.0. This project is directly based on TachiyomiJ2K.
 - **[Mihon](https://github.com/mihonapp/mihon)** — Reference implementation for the extension loading and runtime compatibility subsystems.
-- **[Keiyoushi](https://github.com/keiyoushi/extensions-source)** — The extension ecosystem this app targets.
+- **Keiyoushi** — Open-source extension ecosystem used as a compatibility reference; not bundled with TachiyomiDNP.
 
 ## Contributors
 
 - **[theordinaryguy23](https://github.com/theordinaryguy23)** — project maintainer and development direction.
-- **Flop (OpenAI AI assistant)** — AI-assisted Android auditing, stability engineering and release QA for v1.9.7, under the maintainer’s direction.
+- **Flop (OpenAI AI assistant)** — AI-assisted Android auditing, stability engineering, UI/UX, backend cleanup and release QA, under the maintainer’s direction.
 
 This attribution does not imply a separate human GitHub account.
 
@@ -321,4 +325,4 @@ This attribution does not imply a separate human GitHub account.
 
 ## Disclaimer
 
-The developer of this application does not have any affiliation with the content providers available through the app. This app is a reader only — users are responsible for the sources they use.
+TachiyomiDNP is an independent reader and does not host, distribute, or provide manga content or third-party extension repositories. Users are responsible for their independently configured sources and for using content lawfully. Third-party repositories and content providers are not affiliated with TachiyomiDNP.

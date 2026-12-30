@@ -1,5 +1,30 @@
 # Changelog
 
+## v2.0.0
+
+### Paper & Ink — a new reading experience
+- Cover-first Library with a contextual reading-resume section based on real unfinished favorites and persisted reading history, and transient smart shelf filters for reading, unread, downloaded and completed content. Existing categories, compact/list modes, and global search are retained.
+- Redesigned manga details offer a clearer cover/title hierarchy, resume/start actions, synopsis, and chapter status. Reader controls and chapter navigation have improved touch targets, page indicators, settings access and reduced-motion behavior. The original image decoding, reading modes, progress and bookmarks are preserved.
+- Recents evolves into Activity: clearer Updates, History and Download Queue; Browse adds local source filtering and explicit access to Extensions and Source Health. Progress, errors, retries and empty states are more informative.
+- Paper Light and Ink Dark themes introduce crisp near-white and graphite surfaces, cobalt accents, deliberate native typography, and content-led hierarchy. Existing selected themes, AMOLED and dynamic color remain available. Settings and adaptive navigation improve clarity without replacing destination identifiers.
+- Compact native toolbar headings and a less obtrusive category jumper reclaim vertical space for cover content. EN/ID labels, touch targets, contrast and semantic accessibility improvements. No database schema migration, desktop port, or Koma changes.
+
+### Reliability
+- Remove the redundant secondary overflow menu on Browse; the main More menu remains available, and Source Health Center stays directly accessible in the Browse actions header.
+- Fix local manga details and chapter loading: the local source uses its native suspend readers rather than unsupported legacy extension methods; cancellation and fetch flags are retained.
+
+### Backend reliability and efficiency
+- Bound genre selection for an exactly seven-genre library, eliminating a possible unbounded selection loop. Preserve shelf selection and selected-chip visibility across list rebinds.
+- Replace duplicate reader brightness/filter observers and idle sampling with cancellable, event-driven updates; retain the image cache on normal app switching, clear it under genuine memory pressure. Avoid redundant speculative adjacent-chapter fetches and preserve explicit retries, reading modes and image quality.
+- Make Activity observer registration idempotent; use an indexed first-match lookup instead of repeated scans when binding download status. Remove unobserved queue events. Reorder downloads with one persisted snapshot and one structural update, retaining partial files and verified downloads. A cancelled WorkManager job pauses only its owned downloader generation.
+- Reduce redundant Library work with a narrow recent-title candidate ID projection, single-active resume refreshes, reuse of download badge counts, and bounded invalidation-aware local-language caching. Preserve exact reading-history eligibility and tap revalidation; close local metadata streams.
+- Respect disabled automatic app, extension and local backup settings before scheduling or doing network/database work. Coalesce automatic app update checks, while preserving manual updates and OS installer approval. Delayed tracker updates retain failed and concurrently enqueued progress, respect cancellation and remove only acknowledged entries.
+- Start with no extension repository on a fresh install. Keep explicitly configured repository choices, support user-added compatible repositories, and point project help to TachiyomiDNP. Retain upstream attribution and license notices.
+- Optional, unobtrusive support link in About and README; all app features remain free and ad-free.
+
+### Quality assurance
+- Automated gates cover unit/regression tests, comparative lint, Android 35 native screenshot/reading journeys, a 5,000-title data-preserving upgrade fixture, staged OTA system installer confirmation, and production signer/ABI/identity/checksum verification. Physical device performance and OEM-specific behavior are reported separately from emulator evidence.
+
 ## v1.9.9
 
 ### Important: one-time upgrade on affected Xiaomi, POCO and Redmi devices

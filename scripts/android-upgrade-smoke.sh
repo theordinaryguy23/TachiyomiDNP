@@ -2,10 +2,10 @@
 # CI-only smoke on a clean, temporary Android 35 emulator. The debug variant
 # also requires private-data sentinel and real library fixture survival.
 set -euo pipefail
-baseline="${1:?Usage: android-upgrade-smoke.sh baseline.apk candidate.apk debug|release}"
+baseline="${1:?Usage: android-upgrade-smoke.sh baseline.apk candidate.apk debug|release|visual}"
 candidate="${2:?Usage: android-upgrade-smoke.sh baseline.apk candidate.apk debug|release}"
-mode="${3:?Specify debug or release}"
-[[ "$mode" == debug || "$mode" == release ]] || { echo 'Invalid smoke mode' >&2; exit 2; }
+mode="${3:?Specify debug, release, or visual}"
+[[ "$mode" == debug || "$mode" == release || "$mode" == visual ]] || { echo 'Invalid smoke mode' >&2; exit 2; }
 [[ -s "$baseline" && -s "$candidate" ]] || { echo 'Both APK files are required' >&2; exit 2; }
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 candidate_code="$(sed -nE 's/^ *const val versionCode = ([0-9]+)$/\1/p' "$repo/buildSrc/src/main/kotlin/Dependencies.kt")"
@@ -95,11 +95,16 @@ launch() {
 }
 
 install "$baseline"
-verify_version 127
+# Both the pinned debug comparator and the immutable signed production
+# baseline are version 1.9.9 (code 128).
+verify_version 128
 launch baseline
 adb shell am force-stop "$package"
-if [[ "$mode" == debug ]]; then
-    adb shell "run-as $package sh -c 'mkdir -p files && echo tachi-v198-upgrade-check > files/ci-upgrade-sentinel'"
+if [[ "$mode" == debug || "$mode" == visual ]]; then
+    adb shell "run-as $package sh -c 'mkdir -p files && echo tachi-v199-upgrade-check > files/ci-upgrade-sentinel'"
+    if [[ "$mode" == debug ]]; then
+        python3 "$repo/scripts/extension-repo-policy-smoke.py" --mode seed --output "$logs/repo-seed" | tee "$logs/repo-seed.log"
+    fi
     # Only the disposable debuggable CI app is seeded; release app data remains inaccessible.
     # Preserve a WAL snapshot if present and let SQLite checkpoint it before installing the fixture.
     snapshot_db() {
@@ -116,6 +121,16 @@ if [[ "$mode" == debug ]]; then
     }
     snapshot_db "$logs/baseline-fixture.db"
     python3 "$repo/scripts/upgrade-library-fixture.py" seed "$logs/baseline-fixture.db" | tee "$logs/fixture-before.log"
+    if [[ "$mode" == visual ]]; then
+        [[ "$GITHUB_ACTIONS" == true ]] || { echo "Visual fixture is CI-only" >&2; exit 1; }
+        # Only this disposable emulator; ordinary local-source access, no user data.
+        adb shell appops set "$package" MANAGE_EXTERNAL_STORAGE allow
+        python3 "$repo/scripts/v200-visual-fixture.py" "$logs/baseline-fixture.db" "$logs/local-fixture"
+        adb shell mkdir -p /sdcard/Tachiyomi/local
+        for dir in "$logs/local-fixture"/*; do
+            adb push "$dir" /sdcard/Tachiyomi/local/
+        done
+    fi
     # Stream into an app-private staging file rather than relying on the
     # run-as SELinux domain's ability to traverse /data/local/tmp.
     adb shell -T "run-as $package sh -c 'umask 077 && cat > databases/ci-fixture.db'" <"$logs/baseline-fixture.db"
@@ -129,18 +144,38 @@ if [[ "$mode" == debug ]]; then
     adb shell am force-stop "$package"
     snapshot_db "$logs/baseline-readback.db"
     python3 "$repo/scripts/upgrade-library-fixture.py" verify "$logs/baseline-readback.db" | tee "$logs/fixture-baseline.log"
+    if [[ "$mode" == visual ]]; then
+        python3 "$repo/scripts/v200-native-visual-smoke.py" --phase baseline --output "$logs/native/baseline" | tee "$logs/visual-baseline.log"
+        # Restore the *same* synthetic initial visual DB before candidate upgrade.
+        # This is separate from debug-upgrade-smoke, which never restores data.
+        # No personal device or user data is used in this isolated comparison.
+        adb shell am force-stop "$package"
+        adb shell -T "run-as $package sh -c 'umask 077 && cat > databases/ci-fixture.db'" <"$logs/baseline-fixture.db"
+        restored_hash="$(adb shell run-as "$package" sha256sum databases/ci-fixture.db | cut -d' ' -f1)"
+        [[ "$expected_fixture_hash" == "$restored_hash" ]]
+        adb shell "run-as $package sh -c 'rm -f databases/tachiyomi.db-wal databases/tachiyomi.db-shm && mv -f databases/ci-fixture.db databases/tachiyomi.db'"
+    fi
 fi
 
 # No uninstall, clear-data, or downgrade flag: this must be an in-place upgrade.
 install "$candidate"
 verify_version "$candidate_code"
 launch candidate
+if [[ "$mode" == visual ]]; then
+    adb shell appops set "$package" MANAGE_EXTERNAL_STORAGE allow
+    python3 "$repo/scripts/v200-native-visual-smoke.py" --phase candidate --output "$logs/native/candidate" | tee "$logs/visual-candidate.log"
+    adb shell am force-stop "$package"
+    snapshot_db "$logs/visual-candidate-readback.db"
+    python3 "$repo/scripts/upgrade-library-fixture.py" verify "$logs/visual-candidate-readback.db" | tee "$logs/visual-fixture-after.log"
+    python3 "$repo/scripts/v200-visual-report.py" "$logs/native"
+fi
 if [[ "$mode" == debug ]]; then
     sentinel="$(adb shell run-as "$package" cat files/ci-upgrade-sentinel | tr -d '\r')"
-    [[ "$sentinel" == 'tachi-v198-upgrade-check' ]] || { echo 'Private data sentinel missing' >&2; exit 1; }
+    [[ "$sentinel" == 'tachi-v199-upgrade-check' ]] || { echo 'Private data sentinel missing' >&2; exit 1; }
     adb shell am force-stop "$package"
     snapshot_db "$logs/candidate-readback.db"
     python3 "$repo/scripts/upgrade-library-fixture.py" verify "$logs/candidate-readback.db" | tee "$logs/fixture-after.log"
+    python3 "$repo/scripts/extension-repo-policy-smoke.py" --mode verify-explicit --output "$logs/repo-upgrade" | tee "$logs/repo-upgrade.log"
     launch candidate-settings-ui
     python3 "$repo/scripts/settings-search-ui-smoke.py" --output "$logs/settings-search" | tee "$logs/settings-search.log"
     instrumentation="${4:?debug OTA instrumentation APK required}"
@@ -152,6 +187,8 @@ if [[ "$mode" == debug ]]; then
     adb shell appops set "$package" REQUEST_INSTALL_PACKAGES allow
     adb install --no-streaming -r -t "$instrumentation" | tee "$logs/instrumentation-install.log"
     grep -q Success "$logs/instrumentation-install.log"
+    adb shell am instrument -w -e class eu.kanade.tachiyomi.data.preference.ExtensionRepoDefaultsTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$logs/repo-instrumentation.log"
+    grep -F 'OK (1 test)' "$logs/repo-instrumentation.log"
     adb shell am force-stop "$package"
     adb shell -T "run-as $package sh -c 'umask 077; mkdir -p cache/app_updates; cat > cache/app_updates/update-ci-fixture.apk'" <"$next_apk"
     expected_next="$(sha256sum "$next_apk" | cut -d' ' -f1)"
@@ -171,5 +208,19 @@ if [[ "$mode" == debug ]]; then
         echo 'Stale persisted OTA session survived replacement' >&2
         exit 1
     fi
+    # All in-place upgrade and OTA assertions above have completed. Separate
+    # clean-install policy test on this disposable debug emulator only; never
+    # reset the upgrade/OTA fixture before its preservation has been verified.
+    echo 'Starting isolated fresh-install extension repository policy test'
+    adb uninstall "$package" | tee "$logs/repo-fresh-uninstall.log"
+    grep -F 'Success' "$logs/repo-fresh-uninstall.log"
+    if adb shell pm list packages "$package" | grep -Fx "package:$package"; then
+        echo 'Fresh policy test requires no previous app package' >&2
+        exit 1
+    fi
+    install "$candidate"
+    verify_version "$candidate_code"
+    launch repo-fresh
+    python3 "$repo/scripts/extension-repo-policy-smoke.py" --mode fresh --output "$logs/repo-fresh" | tee "$logs/repo-fresh.log"
 fi
 printf 'PASS: %s baseline and candidate launched after in-place Android 35 upgrade.\n' "$mode"

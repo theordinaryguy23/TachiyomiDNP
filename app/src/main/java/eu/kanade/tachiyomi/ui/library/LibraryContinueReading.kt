@@ -1,0 +1,51 @@
+package eu.kanade.tachiyomi.ui.library
+
+import com.pushtorefresh.storio.sqlite.queries.RawQuery
+import eu.kanade.tachiyomi.data.database.DatabaseHelper
+import eu.kanade.tachiyomi.data.database.models.Chapter
+import eu.kanade.tachiyomi.data.database.models.Manga
+import eu.kanade.tachiyomi.data.database.tables.ChapterTable
+import eu.kanade.tachiyomi.data.database.tables.HistoryTable
+
+internal data class LibraryResumeEntry(val manga: Manga, val chapter: Chapter)
+
+/** Read-only, local history queries. Call from IO, and only outside incognito mode. */
+internal object LibraryContinueReading {
+    fun latest(db: DatabaseHelper): LibraryResumeEntry? {
+        // Select only eligible IDs instead of hydrating all 50 recent Manga/Chapter/History triples.
+        val candidates = db.db.lowLevel().rawQuery(
+            RawQuery.builder().query(LibraryResumeCandidateQuery.sql).build(),
+        ).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getLong(0) to cursor.getLong(1)) }
+        }
+        return candidates.asSequence()
+            .mapNotNull { (mangaId, chapterId) -> resolve(db, mangaId, chapterId) }
+            .firstOrNull()
+    }
+
+    fun resolve(db: DatabaseHelper, mangaId: Long, chapterId: Long): LibraryResumeEntry? {
+        val manga = db.getManga(mangaId).executeAsBlocking() ?: return null
+        if (!manga.favorite) return null
+        val chapter = db.getChapter(chapterId).executeAsBlocking() ?: return null
+        if (chapter.manga_id != mangaId || chapter.read) return null
+        val history = db.getHistoryByChapterId(chapterId).executeAsBlocking() ?: return null
+        if (history.last_read <= 0L) return null
+        return LibraryResumeEntry(manga, chapter)
+    }
+
+    /** Includes a first chapter in progress when the library's read count is still zero. */
+    fun partialMangaIds(db: DatabaseHelper): Set<Long> {
+        val c = ChapterTable
+        val h = HistoryTable
+        val query = """
+            SELECT DISTINCT ${c.TABLE}.${c.COL_MANGA_ID}
+            FROM ${c.TABLE}
+            JOIN ${h.TABLE} ON ${h.TABLE}.${h.COL_CHAPTER_ID} = ${c.TABLE}.${c.COL_ID}
+            WHERE ${c.TABLE}.${c.COL_READ} = 0
+                AND ${h.TABLE}.${h.COL_LAST_READ} > 0
+        """.trimIndent()
+        return db.db.lowLevel().rawQuery(RawQuery.builder().query(query).build()).use { cursor ->
+            buildSet { while (cursor.moveToNext()) add(cursor.getLong(0)) }
+        }
+    }
+}

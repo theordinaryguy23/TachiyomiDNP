@@ -31,6 +31,8 @@ import eu.kanade.tachiyomi.ui.reader.chapter.ReaderChapterItem
 import eu.kanade.tachiyomi.ui.reader.loader.ChapterLoader
 import eu.kanade.tachiyomi.ui.reader.loader.ChapterSelectionGate
 import eu.kanade.tachiyomi.ui.reader.loader.DownloadPageLoader
+import eu.kanade.tachiyomi.ui.reader.loader.HttpPageLoader
+import eu.kanade.tachiyomi.ui.reader.loader.ReaderChapterPreloadPolicy
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.model.ViewerChapters
@@ -480,14 +482,21 @@ class ReaderViewModel(
      * Called when the viewers decide it's a good time to preload a [chapter] and improve the UX so
      * that the user doesn't have to wait too long to continue reading.
      */
-    private suspend fun preload(chapter: ReaderChapter) {
+    private suspend fun preload(chapter: ReaderChapter, explicitRetry: Boolean) {
         val loader = loader ?: return
         // Check adjacency before/after I/O and retain the chapter while its loader is active.
         var retained = false
         try {
             withUIContext {
                 val chapters = state.value.viewerChapters
+                val pageLoader = chapter.pageLoader
                 if (!finished && (chapters?.prevChapter === chapter || chapters?.nextChapter === chapter) &&
+                    ReaderChapterPreloadPolicy.shouldStart(
+                        state = chapter.state,
+                        hasLoader = pageLoader != null,
+                        onlineLoader = pageLoader is HttpPageLoader,
+                        explicitRetry = explicitRetry,
+                    ) &&
                     preloadingChapters.add(chapter)
                 ) {
                     chapter.ref()
@@ -723,8 +732,8 @@ class ReaderViewModel(
     /**
      * Called from the activity to preload the given [chapter].
      */
-    suspend fun preloadChapter(chapter: ReaderChapter) {
-        preload(chapter)
+    suspend fun preloadChapter(chapter: ReaderChapter, explicitRetry: Boolean = false) {
+        preload(chapter, explicitRetry)
     }
 
     /**

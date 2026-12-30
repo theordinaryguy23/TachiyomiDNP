@@ -56,11 +56,14 @@
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
             app:navigationContentDescription="@string/close"
-            android:layout_height="?attr/actionBarSize"
+            android:layout_height="wrap_content"
+            android:minHeight="56dp"
+            android:paddingTop="0dp"
+            android:paddingBottom="0dp"
             tools:title="Chapter 3"
             tools:subtitle="Chapter name"
-            app:titleTextColor="?actionBarTintColor"
-            app:subtitleTextColor="@color/action_bar_tint_alpha"
+            app:titleTextColor="?attr/colorOnSurface"
+            app:subtitleTextColor="?attr/colorOnSurfaceVariant"
             android:background="@drawable/reader_toolbar_ripple" />
     </FrameLayout>
 
@@ -74,9 +77,9 @@
         android:id="@+id/nav_layout"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginStart="6dp"
-        android:layout_marginEnd="6dp"
-        android:paddingBottom="6dp"
+        android:layout_marginStart="0dp"
+        android:layout_marginEnd="0dp"
+        android:paddingBottom="0dp"
         app:layout_anchorGravity="top"
         android:layout_gravity="top"
         app:layout_anchor="@id/chapters_sheet" >

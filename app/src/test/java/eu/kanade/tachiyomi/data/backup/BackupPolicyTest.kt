@@ -31,6 +31,13 @@ class BackupPolicyTest {
     }
 
     @Test
+    fun disabledAutomaticLocalBackupDoesNotBlockManualExport() {
+        assertFalse(BackupPreferencePolicy.localBackupAllowed(true, 0))
+        assertTrue(BackupPreferencePolicy.localBackupAllowed(true, 24))
+        assertTrue(BackupPreferencePolicy.localBackupAllowed(false, 0))
+    }
+
+    @Test
     fun accountAndSyncStateDoNotTravelInBackupsButNormalPreferencesDo() {
         assertTrue(BackupPreferencePolicy.exclude(Preference.privateKey("password")))
         assertTrue(BackupPreferencePolicy.exclude(PreferenceKeys.googleDriveBackupAccount))

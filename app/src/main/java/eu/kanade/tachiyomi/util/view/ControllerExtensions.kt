@@ -982,6 +982,7 @@ val Controller.fullAppBarHeight: Int?
             (this as? FloatingSearchInterface)?.showFloatingBar() == true,
             (this as? TabbedInterface)?.showTabs() == true,
             this !is SmallToolbarInterface,
+            controller = this,
         )
 
 val Controller.isControllerVisible: Boolean

@@ -7,8 +7,8 @@ enum class RecentsViewType(
     val mainValue: Int,
     @StringRes val stringRes: Int,
 ) {
-    GroupedAll(0, R.string.grouped),
-    UngroupedAll(1, R.string.all),
+    GroupedAll(0, R.string.paper_ink_activity_overview),
+    UngroupedAll(1, R.string.paper_ink_activity_timeline),
     History(2, R.string.history),
     Updates(3, R.string.updates),
     ;

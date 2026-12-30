@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.source
 
 import android.view.View
+import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.davidea.flexibleadapter.items.IFlexible
@@ -14,6 +15,7 @@ class LangHolder(
 ) : BaseFlexibleViewHolder(view, adapter) {
     fun bind(item: LangItem) {
         val binding = SourceHeaderItemBinding.bind(itemView)
+        ViewCompat.setAccessibilityHeading(binding.title, true)
         binding.title.text = LocaleHelper.getSourceDisplayName(item.code, itemView.context)
     }
 }

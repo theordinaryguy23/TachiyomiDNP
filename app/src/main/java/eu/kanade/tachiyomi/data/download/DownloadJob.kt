@@ -20,7 +20,9 @@ import eu.kanade.tachiyomi.extension.ExtensionUpdateJob
 import eu.kanade.tachiyomi.util.system.isConnectedToWifi
 import eu.kanade.tachiyomi.util.system.isOnline
 import eu.kanade.tachiyomi.util.system.tryToSetForeground
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -51,29 +53,41 @@ class DownloadJob(
     }
 
     override suspend fun doWork(): Result {
-        tryToSetForeground()
-
-        var networkCheck = checkConnectivity()
-        var active = networkCheck
-        if (active) {
-            downloadManager.startDownloads()
-        }
+        val token = Any()
+        val coroutineContext = currentCoroutineContext()
         val runExtJobAfter = inputData.getBoolean(START_EXT_JOB_AFTER, false)
 
-        // Keep the worker running when needed
         return try {
+            tryToSetForeground()
+            coroutineContext.ensureActive()
+            var active = ownership.claim(token, canClaim = { !isStopped && coroutineContext.isActive }) {
+                if (checkConnectivity()) {
+                    downloadManager.startDownloads()
+                }
+                downloadManager.isRunning
+            } ?: return Result.success()
+
+            // Keep the existing network-check cadence until an event-driven replacement
+            // is verified against Wi-Fi transitions and the Rx downloader.
             while (active) {
                 delay(100)
-                networkCheck = checkConnectivity()
-                active = !isStopped && networkCheck && downloadManager.isRunning
+                coroutineContext.ensureActive()
+                active = ownership.ifCurrent(token) {
+                    !isStopped && checkConnectivity() && downloadManager.isRunning
+                } ?: false
             }
             Result.success()
-        } catch (_: CancellationException) {
-            Result.success()
         } finally {
-            callListeners(false, downloadManager)
-            if (runExtJobAfter) {
-                ExtensionUpdateJob.runJobAgain(applicationContext, NetworkType.CONNECTED)
+            ownership.release(token) {
+                // RxJava's downloader is independently subscribed, so WorkManager stopping
+                // this worker does not stop that subscription by itself. Preserve queued
+                // chapters and verified partial pages. Do not cancel WorkManager here.
+                val wasRunning = downloadManager.isRunning
+                if (wasRunning) downloadManager.pauseForWorkerStop()
+                callListeners(false, downloadManager)
+                if (runExtJobAfter && !wasRunning) {
+                    ExtensionUpdateJob.runJobAgain(applicationContext, NetworkType.CONNECTED)
+                }
             }
         }
     }
@@ -93,6 +107,7 @@ class DownloadJob(
         }
 
     companion object {
+        private val ownership = DownloadWorkerOwnership()
         private const val TAG = "Downloader"
         private const val START_EXT_JOB_AFTER = "StartExtJobAfter"
 
