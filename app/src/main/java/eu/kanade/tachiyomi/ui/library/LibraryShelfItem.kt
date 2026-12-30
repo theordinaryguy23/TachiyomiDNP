@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.library
 
 import android.view.View
 import androidx.core.view.ViewCompat
+import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.StaggeredGridLayoutManager
@@ -68,7 +69,21 @@ internal class LibraryShelfItem : AbstractFlexibleItem<LibraryShelfItem.Holder>(
 
         fun bind(shelf: LibraryShelf, entry: LibraryResumeEntry?, empty: Boolean) {
             binding.shelfEmpty.isVisible = empty
-            choices[shelf]?.let { binding.shelfGroup.check(it.id) }
+            choices[shelf]?.let { chip ->
+                binding.shelfGroup.check(chip.id)
+                binding.shelfScroll.doOnLayout { scroll ->
+                    if (binding.shelfGroup.checkedChipId != chip.id) return@doOnLayout
+                    val target = LibraryShelfViewport.offsetFor(
+                        current = scroll.scrollX,
+                        viewportWidth = scroll.width,
+                        contentWidth = binding.shelfGroup.width,
+                        selectedLeft = chip.left,
+                        selectedRight = chip.right,
+                        rtl = scroll.layoutDirection == View.LAYOUT_DIRECTION_RTL,
+                    )
+                    if (target != scroll.scrollX) scroll.scrollTo(target, 0)
+                }
+            }
             binding.resumeCard.isVisible = entry != null
             binding.resumeCover.dispose()
             binding.resumeCover.setImageDrawable(null)
