@@ -24,6 +24,7 @@ import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.data.updater.AppDownloadInstallJob
+import eu.kanade.tachiyomi.data.updater.AutomaticUpdatePolicy
 import eu.kanade.tachiyomi.extension.api.ExtensionApi
 import eu.kanade.tachiyomi.extension.model.Extension
 import eu.kanade.tachiyomi.extension.util.ExtensionInstaller
@@ -45,6 +46,11 @@ class ExtensionUpdateJob(
 ) : CoroutineWorker(context, workerParams) {
     override suspend fun doWork(): Result =
         coroutineScope {
+            val preferences: PreferencesHelper by injectLazy()
+            // Every WorkManager request here is a scheduled or deferred automatic check.
+            if (!AutomaticUpdatePolicy.extensionCheckAllowed(true, preferences.automaticExtUpdates().get())) {
+                return@coroutineScope Result.success()
+            }
             val pendingUpdates =
                 try {
                     ExtensionApi().checkForUpdates(context)
@@ -52,10 +58,12 @@ class ExtensionUpdateJob(
                     return@coroutineScope Result.failure()
                 }
 
+            if (!AutomaticUpdatePolicy.extensionCheckAllowed(true, preferences.automaticExtUpdates().get())) {
+                return@coroutineScope Result.success()
+            }
             if (pendingUpdates.isNotEmpty()) {
                 createUpdateNotification(pendingUpdates)
             } else {
-                val preferences: PreferencesHelper by injectLazy()
                 preferences.extensionUpdatesCount().set(0)
             }
 
@@ -65,6 +73,7 @@ class ExtensionUpdateJob(
     private fun createUpdateNotification(extensionsList: List<Extension.Available>) {
         val extensions = extensionsList.toMutableList()
         val preferences: PreferencesHelper by injectLazy()
+        if (!AutomaticUpdatePolicy.extensionCheckAllowed(true, preferences.automaticExtUpdates().get())) return
         preferences.extensionUpdatesCount().set(extensions.size)
         val extensionsInstalledByApp by lazy {
             if (preferences.extensionInstaller().get() == ExtensionInstaller.SHIZUKU) {
@@ -82,7 +91,8 @@ class ExtensionUpdateJob(
                 }
             }
         }
-        if (ExtensionManager.canAutoInstallUpdates(true) &&
+        if (AutomaticUpdatePolicy.extensionCheckAllowed(true, preferences.automaticExtUpdates().get()) &&
+            ExtensionManager.canAutoInstallUpdates(true) &&
             inputData.getBoolean(RUN_AUTO, true) &&
             preferences.autoUpdateExtensions() != AppDownloadInstallJob.NEVER &&
             !ExtensionInstallerJob.isRunning(context) &&
@@ -99,6 +109,7 @@ class ExtensionUpdateJob(
             ) {
                 // Re-run this job if not all the extensions can be auto updated
                 val showUpdates = (extensionsInstalledByApp.size != extensions.size).toInt()
+                if (!AutomaticUpdatePolicy.extensionCheckAllowed(true, preferences.automaticExtUpdates().get())) return
                 ExtensionInstallerJob.start(context, extensionsInstalledByApp, showUpdates)
                 if (extensionsInstalledByApp.size == extensions.size) {
                     return
@@ -111,6 +122,7 @@ class ExtensionUpdateJob(
                 LibraryUpdateJob.runExtensionUpdatesAfterJob()
             }
         }
+        if (!AutomaticUpdatePolicy.extensionCheckAllowed(true, preferences.automaticExtUpdates().get())) return
         NotificationManagerCompat.from(context).apply {
             if (ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED
@@ -165,6 +177,9 @@ class ExtensionUpdateJob(
             networkType: NetworkType,
             runAutoInstaller: Boolean = true,
         ) {
+            val preferences = Injekt.get<PreferencesHelper>()
+            if (!AutomaticUpdatePolicy.extensionCheckAllowed(true, preferences.automaticExtUpdates().get())) return
+
             val constraints =
                 Constraints
                     .Builder()
@@ -211,7 +226,11 @@ class ExtensionUpdateJob(
 
                 WorkManager.getInstance(context).enqueueUniquePeriodicWork(TAG, ExistingPeriodicWorkPolicy.UPDATE, request)
             } else {
-                WorkManager.getInstance(context).cancelAllWorkByTag(TAG)
+                // The deferred one-shot and periodic checker have separate names/tags.
+                // Neither is the extension installer job; leave explicit/committed installs intact.
+                val workManager = WorkManager.getInstance(context)
+                workManager.cancelUniqueWork(TAG)
+                workManager.cancelUniqueWork(AUTO_TAG)
             }
         }
     }
