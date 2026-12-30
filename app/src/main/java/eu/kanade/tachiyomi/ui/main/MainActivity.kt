@@ -241,11 +241,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         includeSearchToolbar: Boolean,
         includeTabs: Boolean,
         includeLargeToolbar: Boolean,
+        controller: Controller? = null,
     ): Int =
         if (!includeLargeToolbar || !binding.appBar.useLargeToolbar) {
             toolbarHeight + if (includeTabs) 48.dpToPx else 0
         } else {
-            binding.appBar.getEstimatedLayout(includeSearchToolbar, includeTabs, includeLargeToolbar)
+            binding.appBar.getEstimatedLayout(includeSearchToolbar, includeTabs, includeLargeToolbar, controller = controller)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {

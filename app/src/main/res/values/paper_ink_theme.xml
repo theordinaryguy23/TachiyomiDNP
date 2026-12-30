@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <attr name="paperInkInlineHeading" format="boolean" />
     <!-- New theme name allows legacy saved themes, including DEFAULT and MONET, to stay valid. -->
     <style name="Theme.Tachiyomi.PaperInk" parent="Theme.Base">
         <item name="colorPrimary">@color/paper_ink_primary</item>
@@ -59,6 +60,7 @@
         <item name="textAppearanceButton">@style/TextAppearance.PaperInk.Label</item>
         <!-- Sized in sp to follow font scale for the toolbar's single-line/two-line title. -->
         <item name="mainActionBarSize">56sp</item>
+        <item name="paperInkInlineHeading">true</item>
         <item name="bottomNavigationStyle">@style/Widget.PaperInk.BottomNavigation</item>
         <item name="navigationRailStyle">@style/Widget.PaperInk.NavigationRail</item>
     </style>
