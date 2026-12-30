@@ -46,6 +46,22 @@ def compare(root):
             if b["jank_pct"] > a["jank_pct"] + 10:
                 summary["review_flags"].append(f"jank percentage: {a['jank_pct']} -> {b['jank_pct']}; repeat benchmark and review")
     assert len(summary["pairs"])==20
+    candidate_light=json.loads((root/"candidate"/"normal-light"/"evidence.json").read_text(encoding="utf-8"))
+    assert candidate_light["library_resume_exact_page"], "Missing real Library Continue Reading proof"
+    assert candidate_light["library_search_actual_ui"], "Missing actual Library search proof"
+    assert all(candidate_light["smart_shelves_actual_ui"].values()), "Missing Smart Shelf route proof"
+    summary["new_library_journey"]={
+        "resume_exact_page":candidate_light["library_resume_exact_page"],
+        "search":candidate_light["library_search_actual_ui"],
+        "shelves":candidate_light["smart_shelves_actual_ui"],
+    }
+    sections.append("<h2>New library controls (candidate-only QA)</h2>")
+    for screen in ("candidate-library-resume-action","candidate-library-resume-reader",
+                   "candidate-shelf_reading","candidate-shelf_unread","candidate-shelf_completed",
+                   "candidate-shelf-all-reset","candidate-library-search-match"):
+        assert (root/"candidate"/"normal-light"/(screen+".png")).stat().st_size>1500
+        assert (root/"candidate"/"normal-light"/(screen+".xml")).stat().st_size>100
+        sections.append(f'<h3>{html.escape(screen)}</h3><figure><img src="candidate/normal-light/{screen}.png" loading="lazy"></figure>')
     (root/"comparison.json").write_text(json.dumps(summary,indent=2),encoding="utf-8")
     (root/"compare.html").write_text("""<!doctype html><meta charset="utf-8">
 <title>TachiyomiDNP native Android screenshot review</title>

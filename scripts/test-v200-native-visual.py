@@ -44,6 +44,34 @@ class VisualTest(unittest.TestCase):
         self.assertEqual(len(report["small_bounds_review"]),1)
         self.assertEqual(report["unlabeled_container_review"],["one"])
 
+
+    def test_grid_title_does_not_match_resume_header(self):
+        root=ET.fromstring('<hierarchy><node package="eu.kanade.tachiyomi.dnp" resource-id="eu.kanade.tachiyomi.dnp:id/resume_title" text="A Paper Garden" bounds="[0,0][90,30]"/><node package="eu.kanade.tachiyomi.dnp" resource-id="eu.kanade.tachiyomi.dnp:id/title" text="A Paper Garden" bounds="[1,30][90,60]"/></hierarchy>')
+        self.assertEqual(len(native.real_grid_title(root)),1)
+        self.assertTrue(native.real_grid_title(root)[0].get("resource-id").endswith("/title"))
+
+    def test_native_png_filters_rgba(self):
+        import zlib
+        width,height=30,30
+        row=bytearray(fixture.PAGE_MARKER+(255,))*width
+        prev=bytearray(len(row))
+        raw=bytearray()
+        for y in range(height):
+            filt=y%5
+            raw.append(filt)
+            for i,b in enumerate(row):
+                a=row[i-4] if i>=4 else 0
+                top=prev[i]
+                c=prev[i-4] if i>=4 else 0
+                pred=0 if filt==0 else a if filt==1 else top if filt==2 else (a+top)//2 if filt==3 else native.paeth(a,top,c)
+                raw.append((b-pred)&255)
+            prev=row
+        png=(b"\x89PNG\r\n\x1a\n"
+             +fixture.chunk(b"IHDR",struct.pack(">IIBBBBB",width,height,8,6,0,0,0))
+             +fixture.chunk(b"IDAT",zlib.compress(raw))
+             +fixture.chunk(b"IEND",b""))
+        self.assertEqual(native.marker_counts(png)[fixture.PAGE_MARKER],100)
+
     def test_visual_seed_preserves_all_upgrade_fixture(self):
         # Host schema mirrors the base fixture and adds the documented
         # manga metadata columns. CI also tests the actual Android DB schema.
