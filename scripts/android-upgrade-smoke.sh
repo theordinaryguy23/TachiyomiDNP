@@ -102,6 +102,9 @@ launch baseline
 adb shell am force-stop "$package"
 if [[ "$mode" == debug || "$mode" == visual ]]; then
     adb shell "run-as $package sh -c 'mkdir -p files && echo tachi-v199-upgrade-check > files/ci-upgrade-sentinel'"
+    if [[ "$mode" == debug ]]; then
+        python3 "$repo/scripts/extension-repo-policy-smoke.py" --mode seed --output "$logs/repo-seed" | tee "$logs/repo-seed.log"
+    fi
     # Only the disposable debuggable CI app is seeded; release app data remains inaccessible.
     # Preserve a WAL snapshot if present and let SQLite checkpoint it before installing the fixture.
     snapshot_db() {
@@ -172,6 +175,7 @@ if [[ "$mode" == debug ]]; then
     adb shell am force-stop "$package"
     snapshot_db "$logs/candidate-readback.db"
     python3 "$repo/scripts/upgrade-library-fixture.py" verify "$logs/candidate-readback.db" | tee "$logs/fixture-after.log"
+    python3 "$repo/scripts/extension-repo-policy-smoke.py" --mode verify-explicit --output "$logs/repo-upgrade" | tee "$logs/repo-upgrade.log"
     launch candidate-settings-ui
     python3 "$repo/scripts/settings-search-ui-smoke.py" --output "$logs/settings-search" | tee "$logs/settings-search.log"
     instrumentation="${4:?debug OTA instrumentation APK required}"
@@ -183,6 +187,8 @@ if [[ "$mode" == debug ]]; then
     adb shell appops set "$package" REQUEST_INSTALL_PACKAGES allow
     adb install --no-streaming -r -t "$instrumentation" | tee "$logs/instrumentation-install.log"
     grep -q Success "$logs/instrumentation-install.log"
+    adb shell am instrument -w -e class eu.kanade.tachiyomi.data.preference.ExtensionRepoDefaultsTest "$package.test/androidx.test.runner.AndroidJUnitRunner" | tee "$logs/repo-instrumentation.log"
+    grep -F 'OK (1 test)' "$logs/repo-instrumentation.log"
     adb shell am force-stop "$package"
     adb shell -T "run-as $package sh -c 'umask 077; mkdir -p cache/app_updates; cat > cache/app_updates/update-ci-fixture.apk'" <"$next_apk"
     expected_next="$(sha256sum "$next_apk" | cut -d' ' -f1)"
@@ -202,5 +208,19 @@ if [[ "$mode" == debug ]]; then
         echo 'Stale persisted OTA session survived replacement' >&2
         exit 1
     fi
+    # All in-place upgrade and OTA assertions above have completed. Separate
+    # clean-install policy test on this disposable debug emulator only; never
+    # reset the upgrade/OTA fixture before its preservation has been verified.
+    echo 'Starting isolated fresh-install extension repository policy test'
+    adb uninstall "$package" | tee "$logs/repo-fresh-uninstall.log"
+    grep -F 'Success' "$logs/repo-fresh-uninstall.log"
+    if adb shell pm list packages "$package" | grep -Fx "package:$package"; then
+        echo 'Fresh policy test requires no previous app package' >&2
+        exit 1
+    fi
+    install "$candidate"
+    verify_version "$candidate_code"
+    launch repo-fresh
+    python3 "$repo/scripts/extension-repo-policy-smoke.py" --mode fresh --output "$logs/repo-fresh" | tee "$logs/repo-fresh.log"
 fi
 printf 'PASS: %s baseline and candidate launched after in-place Android 35 upgrade.\n' "$mode"

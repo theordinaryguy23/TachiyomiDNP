@@ -190,6 +190,8 @@ jobs:
             ${{ runner.temp }}/tachi-emulator-debug/*.log
             ${{ runner.temp }}/tachi-emulator-debug/settings-search/*.xml
             ${{ runner.temp }}/tachi-emulator-debug/ota-ui/*.xml
+            ${{ runner.temp }}/tachi-emulator-debug/repo-*/*.xml
+            ${{ runner.temp }}/tachi-emulator-debug/repo-*/*.png
           if-no-files-found: ignore
 
   native-visual-regression:
