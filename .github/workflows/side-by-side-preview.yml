@@ -57,10 +57,10 @@ jobs:
           echo "2577276c45baae697f098792acc77a6284626f6e26c0e66b2819f40f49b405a2  $old" | sha256sum -c -
           tools="$(find "$ANDROID_HOME/build-tools" -maxdepth 1 -mindepth 1 -type d -printf '%f\n' | sort -V | tail -1)"
           signer="$ANDROID_HOME/build-tools/$tools/apksigner"
-          "$signer" verify --print-certs "$old" > "$RUNNER_TEMP/preview-old/certificates.txt"
-          "$signer" verify --print-certs "$new" > "$RUNNER_TEMP/preview/certificates.txt"
-          old_cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/preview-old/certificates.txt")"
-          new_cert="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/preview/certificates.txt")"
+          "$signer" verify --verbose --print-certs "$old" > "$RUNNER_TEMP/preview-old/certificates.txt"
+          "$signer" verify --verbose --print-certs "$new" > "$RUNNER_TEMP/preview/certificates.txt"
+          old_cert="$(python3 scripts/parse-apk-signer.py < "$RUNNER_TEMP/preview-old/certificates.txt")"
+          new_cert="$(python3 scripts/parse-apk-signer.py < "$RUNNER_TEMP/preview/certificates.txt")"
           [[ "$old_cert" =~ ^[a-fA-F0-9]{64}$ && "$new_cert" =~ ^[a-fA-F0-9]{64}$ ]]
           {
             echo "old_preview_signer_sha256=$old_cert"
@@ -98,6 +98,8 @@ jobs:
           path: |
             ${{ runner.temp }}/preview/*.badging
             ${{ runner.temp }}/preview/*.manifest.xml
+            ${{ runner.temp }}/preview/certificates.txt
+            ${{ runner.temp }}/preview-old/certificates.txt
             ${{ runner.temp }}/preview-coexist/*.log
             ${{ runner.temp }}/preview-coexist/*.png
             ${{ runner.temp }}/preview-coexist/*.xml
