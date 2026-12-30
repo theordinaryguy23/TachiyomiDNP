@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Host tests for the visual fixture and native PNG evidence parsing."""
+import importlib.util
+from pathlib import Path
+import sqlite3
+import struct
+import unittest
+import tempfile
+import xml.etree.ElementTree as ET
+
+def load(name):
+    spec=importlib.util.spec_from_file_location(name,Path(__file__).with_name(name+".py"))
+    module=importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+fixture=load("v200-visual-fixture")
+native=load("v200-native-visual-smoke")
+upgrade=load("upgrade-library-fixture")
+base_test=load("test-upgrade-library-fixture")
+
+class VisualTest(unittest.TestCase):
+    def test_png_marker_detector(self):
+        color=fixture.PAGE_MARKER
+        data=fixture.png_bytes(90,60,lambda x,y:color if x<45 else (255,255,255))
+        self.assertEqual(native.png_dimensions(data),(90,60))
+        count=native.marker_counts(data,[color])
+        self.assertEqual(count[color],300)
+        self.assertEqual(native.marker_counts(data,[(0,0,0)])[(0,0,0)],0)
+
+    def test_generated_page_marker_is_unique(self):
+        self.assertEqual(fixture.PAGE_MARKER,native.EXPECTED_RESUME_MARKER)
+        self.assertEqual(len(set(native.MARKERS)),9)
+        for i in range(9):
+            self.assertEqual(fixture.page_marker(i),native.MARKERS[i])
+
+    def test_png_bad_input(self):
+        with self.assertRaises(ValueError):
+            native.png_dimensions(b"not png")
+
+    def test_semantic_review(self):
+        root=ET.fromstring('<hierarchy><node package="eu.kanade.tachiyomi.dnp" clickable="true" bounds="[0,0][40,40]" resource-id="one"/><node package="eu.kanade.tachiyomi.dnp" clickable="true" bounds="[0,0][96,96]"><node text="Named child"/></node></hierarchy>')
+        report=native.accessibility_summary(root,320)
+        self.assertEqual(report["visible_clickable"],2)
+        self.assertEqual(len(report["small_bounds_review"]),1)
+        self.assertEqual(report["unlabeled_container_review"],["one"])
+
+    def test_visual_seed_preserves_all_upgrade_fixture(self):
+        # Host schema mirrors the base fixture and adds the documented
+        # manga metadata columns. CI also tests the actual Android DB schema.
+        db=sqlite3.connect(":memory:")
+        db.executescript(base_test.SCHEMA)
+        for name in ("author","artist","description","genre","thumbnail_url"):
+            db.execute(f"ALTER TABLE mangas ADD COLUMN {name} TEXT")
+        upgrade.seed(db)
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture.seed(db,Path(tmp))
+            self.assertTrue((Path(tmp)/"QAVISUAL200-00"/"Chapter 02"/"02.png").is_file())
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM mangas").fetchone()[0],5012)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM chapters").fetchone()[0],23)
+            upgrade.verify(db)
+
+if __name__=="__main__":
+    unittest.main()
