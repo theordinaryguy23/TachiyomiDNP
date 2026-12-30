@@ -57,11 +57,25 @@ def record(root,label,output):
     (output/(label+".png")).write_bytes(native.adb("exec-out","screencap","-p",binary=True))
 
 
+def repo_row_titles(root):
+    cats=native.nodes(root,resources=("cat_layout",))
+    if not cats:
+        return []
+    parents={child:parent for parent in cats[0].iter() for child in parent}
+    rows=[]
+    for title in native.nodes(cats[0],resources=("title",)):
+        parent=parents.get(title)
+        # Actual CategoriesItemBinding structurally has a sibling reorder
+        # icon (Add repo's plus icon or stored repo icon). The explanatory
+        # InfoRepoMessage instead has a help_icon, not reorder.
+        if parent is not None and any(n.get("resource-id","").endswith("/reorder") for n in parent):
+            rows.append(title.get("text",""))
+    return rows
+
+
 def open_repos(output,expected):
     native.launch_library()
-    r=native.await_ui(lambda t:native.nodes(t,resources=("action_more",)),"repo-policy-library-menu",output)
-    native.tap(native.nodes(r,resources=("action_more",))[0])
-    r=native.await_ui(lambda t:native.nodes(t,resources=("settings_item",)),"repo-policy-settings-menu",output)
+    r=native.open_settings_overflow(output)
     native.tap(native.nodes(r,resources=("settings_item",))[0])
     entry=lambda t:native.nodes(t,resources=("card_title",),texts=("Search settings",)) or native.nodes(t,resources=("action_search",))
     r=native.await_ui(entry,"repo-policy-settings-search",output)
@@ -78,11 +92,7 @@ def open_repos(output,expected):
                       "repo-policy-actual-summary",output)
     record(r,"repo-policy-actual-summary",output)
     native.tap(title(r)[0])
-    def titles(t):
-        cats=native.nodes(t,resources=("cat_layout",))
-        if not cats:
-            return []
-        return [n.get("text","") for n in native.nodes(cats[0],resources=("title",))]
+    titles=repo_row_titles
     required=["Add repo",DISPLAY] if expected else ["Add repo"]
     # Wait for actual rendered rows; preference check is separate and exact.
     r=native.await_ui(lambda t:sorted(titles(t))==sorted(required),

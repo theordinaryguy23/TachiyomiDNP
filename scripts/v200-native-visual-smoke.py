@@ -307,6 +307,39 @@ def launch_library():
     return result
 
 
+def open_settings_overflow(output):
+    # The old comparator can retain an expanded Library filter sheet. The
+    # actual LibraryController handleBack() collapses it; only use Back when
+    # its expanded Display options row is visible. Fresh stable toolbar
+    # coordinates avoid tapping the Filter target during layout transitions.
+    library=lambda r: nodes(r,resources=("library_layout",))
+    expanded=lambda r: nodes(r,resources=("view_options",),texts=("Display options",))
+    for attempt in range(3):
+        r=await_ui(lambda t:library(t) and nodes(t,resources=("action_more",)),
+                   "settings-entry",output)
+        if expanded(r):
+            ET.ElementTree(r).write(output/f"settings-expanded-sheet-{attempt}.xml",encoding="utf-8")
+            adb("shell","input","keyevent","4")
+            await_ui(lambda t:library(t) and not expanded(t),"settings-sheet-collapsed",output)
+        time.sleep(1.0)
+        r=ui()
+        if expanded(r):
+            continue
+        more=[n for n in nodes(r,resources=("action_more",),texts=("More",))
+              if n.get("clickable")=="true"]
+        if not more:
+            continue
+        ET.ElementTree(r).write(output/f"settings-toolbar-tap-{attempt}.xml",encoding="utf-8")
+        tap(more[0])
+        try:
+            return await_ui(lambda t:nodes(t,resources=("settings_item",)),
+                            f"settings-menu-attempt-{attempt}",output,timeout=12)
+        except AssertionError:
+            if not library(ui()):
+                raise
+    raise AssertionError("Actual Library More action did not open settings menu after bounded taps")
+
+
 def via_nav(root, ids, fallback_action=None):
     matches = nodes(root, resources=ids)
     if matches:
@@ -756,9 +789,7 @@ def run_case(output, phase, label, width, height, density, font, night, full):
     capture(output,"browse",r,width,height,density,report)
     if full:
         launch_library()
-        r=await_ui(lambda root:nodes(root,resources=("action_more",)), "settings-entry",output)
-        tap(nodes(r,resources=("action_more",))[0])
-        r=await_ui(lambda root:nodes(root,resources=("settings_item",)), "settings-menu",output)
+        r=open_settings_overflow(output)
         tap(nodes(r,resources=("settings_item",))[0])
         r=await_ui(lambda root:nodes(root,texts=("Search settings",)) or
                    nodes(root,resources=("action_search",)) and nodes(root,texts=("Settings",)),
